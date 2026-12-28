@@ -14,6 +14,8 @@ type Bot = {
   equip(item: Item, destination: string): Promise<void>;
   placeBlock(reference: Block, face: Vec3): Promise<void>;
   consume?(): Promise<void>;
+  chat(message: string): void;
+  removeListener?(event: string, listener: (...args: any[]) => void): void;
   waitForTicks?(ticks: number): Promise<void>;
 };
 
@@ -51,6 +53,7 @@ function samePosition(a: Vec3, b: Vec3): boolean {
 
 export class HighwayEngine {
   private bot: Bot | null = null;
+  private currentSettings: AppSettings | null = null;
   private running = false;
   private progress: BuilderProgress = {
     running: false, phase: 'idle', completed: 0, total: 0, broken: 0, placed: 0, message: 'Builder stopped.',
@@ -66,6 +69,7 @@ export class HighwayEngine {
     if (!bot.entity?.position) throw new Error('Wait for the bot to spawn before starting the builder.');
     if (!bot.inventory) throw new Error('The bot inventory is not available yet.');
     this.bot = bot;
+    this.currentSettings = settings;
     this.running = true;
     const work = preview.cells.filter(cell => ['dig', 'place', 'replace'].includes(cell.action));
     this.set({ running: true, phase: 'scanning', completed: 0, total: work.length, broken: 0, placed: 0, message: 'Validating the scanned section.' });
@@ -100,6 +104,7 @@ export class HighwayEngine {
     } finally {
       this.running = false;
       this.bot = null;
+      this.currentSettings = null;
     }
   }
 
@@ -139,14 +144,50 @@ export class HighwayEngine {
     await bot.consume();
   }
 
+  private async requestKitbotPickaxe(settings: AppSettings): Promise<void> {
+    const bot = this.bot!;
+    const before = bot.inventory!.items().filter(item => PICKAXES.some(name => shortName(item.name).includes(name)))
+      .reduce((sum, item) => sum + item.count, 0);
+    this.set({ phase: 'restocking', message: 'Requesting a pickaxe kit from KitBot1.' });
+    const onMessage = (raw: unknown) => {
+      const message = String(raw ?? '').replace(/§[0-9a-fk-or]/gi, '').toLowerCase();
+      if (message.includes('kitbot1 wants to teleport to you')) {
+        try { bot.chat('/tpy KitBot1'); } catch { /* delivery timeout below reports the failure */ }
+      }
+    };
+    bot.on('messagestr', onMessage);
+    try {
+      const amount = Math.max(1, Math.min(10, Math.floor(settings.builder.pickaxeRestockAmount || 1)));
+      bot.chat(`/msg KitBot1 $kit pickaxe ${amount}`);
+      const deadline = Date.now() + 120_000;
+      while (Date.now() < deadline) {
+        this.assertRunning();
+        await sleep(1_000);
+        const after = bot.inventory!.items().filter(item => PICKAXES.some(name => shortName(item.name).includes(name)))
+          .reduce((sum, item) => sum + item.count, 0);
+        if (after > before) {
+          this.set({ phase: 'digging', message: 'KitBot pickaxe delivery verified in inventory.' });
+          return;
+        }
+      }
+      throw new Error('KitBot pickaxe delivery was not verified within two minutes. Builder paused.');
+    } finally {
+      bot.removeListener?.('messagestr', onMessage);
+    }
+  }
+
   private async digCell(cell: PreviewCell): Promise<void> {
     const bot = this.bot!;
     const block = bot.blockAt({ x: cell.x, y: cell.y, z: cell.z });
     if (!block) throw new Error('A target block became unavailable; builder paused.');
     if (isAir(block)) return;
     if (isUnsafe(block)) throw new Error(`Refusing to dig protected or unsafe block ${block.name}.`);
-    const pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
-    if (!pickaxe) throw new Error('No pickaxe available. Restock a pickaxe before continuing.');
+    let pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
+    if (!pickaxe && this.currentSettings?.builder.kitbotRestock && this.currentSettings.builder.kitbotPickaxeRestock) {
+      await this.requestKitbotPickaxe(this.currentSettings);
+      pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
+    }
+    if (!pickaxe) throw new Error('No pickaxe available. KitBot restock was disabled, unavailable, or did not deliver a pickaxe.');
     if (bot.canDigBlock && !bot.canDigBlock(block)) throw new Error(`The bot cannot safely dig ${block.name}.`);
     await bot.equip(pickaxe, 'hand');
     await bot.dig(block);
