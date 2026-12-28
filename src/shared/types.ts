@@ -129,12 +129,22 @@ export interface PreviewReport {
   counts: Record<PreviewAction, number>;
 }
 
+export interface BuilderProgress {
+  running: boolean;
+  phase: 'idle' | 'scanning' | 'digging' | 'paving' | 'restocking' | 'paused' | 'finished' | 'error';
+  completed: number;
+  total: number;
+  broken: number;
+  placed: number;
+  message: string;
+}
+
 export interface MineflareApi {
   loadSettings(): Promise<PublicSettings>;
   saveSettings(settings: AppSettings, serverPassword?: string): Promise<PublicSettings>;
   clearServerPassword(): Promise<PublicSettings>;
   connect(): Promise<RuntimeSnapshot>;
-  previewSection(settings?: AppSettings): Promise<PreviewReport>;
+  previewSection(settings?: AppSettings): Promise<PreviewReport>;\n  startBuilder(): Promise<BuilderProgress>;\n  stopBuilder(): Promise<BuilderProgress>;\n  onBuilderProgress(callback: (progress: BuilderProgress) => void): () => void;
   disconnect(): Promise<RuntimeSnapshot>;
   openExternal(url: string): Promise<void>;
   onStatus(callback: (snapshot: RuntimeSnapshot) => void): () => void;
