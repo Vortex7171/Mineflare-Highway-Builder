@@ -66,11 +66,35 @@ export interface LogEntry {
   message: string;
 }
 
+export type PreviewAction = 'dig' | 'place' | 'replace' | 'keep' | 'blocked' | 'unknown';
+
+export interface PreviewCell {
+  x: number;
+  y: number;
+  z: number;
+  currentBlock: string;
+  action: PreviewAction;
+  plannedBlock?: string;
+}
+
+export interface PreviewReport {
+  scannedAt: number;
+  mode: BuilderMode;
+  length: number;
+  width: number;
+  height: number;
+  playerPosition: { x: number; y: number; z: number };
+  forward: { x: number; z: number };
+  cells: PreviewCell[];
+  counts: Record<PreviewAction, number>;
+}
+
 export interface MineflareApi {
   loadSettings(): Promise<PublicSettings>;
   saveSettings(settings: AppSettings, serverPassword?: string): Promise<PublicSettings>;
   clearServerPassword(): Promise<PublicSettings>;
   connect(): Promise<RuntimeSnapshot>;
+  previewSection(): Promise<PreviewReport>;
   disconnect(): Promise<RuntimeSnapshot>;
   openExternal(url: string): Promise<void>;
   onStatus(callback: (snapshot: RuntimeSnapshot) => void): () => void;
