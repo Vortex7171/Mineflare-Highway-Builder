@@ -90,9 +90,9 @@ export class BotSession extends EventEmitter {
     return path;
   }
 
-  previewSection(): PreviewReport {
+  previewSection(settingsOverride?: AppSettings): PreviewReport {
     const bot = this.bot;
-    const settings = this.settings;
+    const settings = settingsOverride ?? this.settings;
     const position = bot?.entity?.position;
     if (!bot || !settings || !position || typeof bot.blockAt !== 'function') {
       throw new Error('Connect the bot and wait until the player spawns before scanning a highway section.');
