@@ -7,6 +7,7 @@ type Block = { name: string; boundingBox?: string; position: Vec3; diggable?: bo
 type Bot = {
   on(event: string, listener: (...args: any[]) => void): void;
   entity?: { position?: Vec3; yaw?: number; health?: number; food?: number };
+  players?: Record<string, { entity?: { position?: Vec3 } }>;
   inventory?: { items(): Item[]; slots?: Array<Item | null> };
   blockAt(pos: Vec3): Block | null;
   dig(block: Block): Promise<void>;
@@ -301,6 +302,13 @@ export class HighwayEngine {
   private async requestKitbotKit(kit: 'Echest' | 'Pickaxe' | 'Gapples', requestedAmount: number): Promise<void> {
     const bot = this.bot!;
     const amount = Math.max(1, Math.min(10, Math.floor(requestedAmount || 1)));
+    if (this.currentSettings?.builder.kitbotPauseRestockNearby) {
+      const nearby = bot.players?.KitBot1?.entity?.position;
+      const player = bot.entity!.position!;
+      if (nearby && Math.hypot(nearby.x - player.x, nearby.y - player.y, nearby.z - player.z) < 30) {
+        throw new Error('KitBot1 is already nearby. Restock paused to avoid sending a duplicate order.');
+      }
+    }
     const boxesBefore = this.countShulkers();
     let failure = '';
     let accepted = false;
@@ -372,6 +380,11 @@ export class HighwayEngine {
       const chestCount = chests.reduce((sum, item) => sum + item.count, 0);
       const reserve = Math.max(0, Math.floor(settings.saveEnderChests || 0));
       if (chestCount <= reserve) throw new Error('Ender-chest reserve reached; refusing to consume saved chests.');
+      const obsidianStack = bot.inventory!.items().find(item => shortName(item.name) === 'obsidian' && item.count < (item.stackSize ?? 64));
+      const minimumEmpty = Math.max(0, Math.floor(settings.minimumEmptySlots || 0));
+      if (!obsidianStack && this.freeInventorySlots() <= minimumEmpty) {
+        throw new Error('Not enough free inventory space to collect the eight obsidian while preserving the configured empty-slot reserve.');
+      }
       const spot = this.findPlacementSpot();
       const oldHeld = bot.heldItem ?? null;
       await bot.equip(chests[0], 'hand');
