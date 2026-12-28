@@ -7,7 +7,7 @@ type Block = { name: string; boundingBox?: string; position: Vec3; diggable?: bo
 type Bot = {
   on(event: string, listener: (...args: any[]) => void): void;
   entity?: { position?: Vec3; yaw?: number; health?: number; food?: number };
-  inventory?: { items(): Item[] };
+  inventory?: { items(): Item[]; slots?: Array<Item | null> };
   blockAt(pos: Vec3): Block | null;
   dig(block: Block): Promise<void>;
   canDigBlock?(block: Block): boolean;
@@ -142,6 +142,207 @@ export class HighwayEngine {
     if (!food) throw new Error('Hunger is low and no configured ordinary food is available. Restock before continuing.');
     await bot.equip(food, 'hand');
     await bot.consume();
+  }
+
+
+  private countItems(names: string[]): number {
+    return this.bot!.inventory!.items().filter(item => names.includes(shortName(item.name)))
+      .reduce((sum, item) => sum + item.count, 0);
+  }
+
+  private countShulkers(): number {
+    return this.bot!.inventory!.items().filter(item => shortName(item.name).endsWith('shulker_box'))
+      .reduce((sum, item) => sum + item.count, 0);
+  }
+
+  private findPlacementSpot(): { target: Vec3; support: Block } {
+    const bot = this.bot!;
+    const position = bot.entity!.position!;
+    const x = Math.floor(position.x), y = Math.floor(position.y), z = Math.floor(position.z);
+    const candidates: Vec3[] = [
+      { x: x + 1, y, z }, { x: x - 1, y, z },
+      { x, y, z: z + 1 }, { x, y, z: z - 1 },
+    ];
+    for (const target of candidates) {
+      const support = bot.blockAt({ x: target.x, y: target.y - 1, z: target.z });
+      const at = bot.blockAt(target);
+      const above = bot.blockAt({ x: target.x, y: target.y + 1, z: target.z });
+      if (support && !isAir(support) && support.boundingBox !== 'empty' && at && isAir(at) && above && isAir(above)) {
+        return { target, support };
+      }
+    }
+    throw new Error('No safe supported space beside the bot is available for a temporary restock block.');
+  }
+
+  private async collectFromShulkers(wantedNames: string[]): Promise<number> {
+    const bot = this.bot!;
+    const before = this.countItems(wantedNames);
+    if (!this.currentSettings?.builder.searchShulkers || !bot.openContainer) return 0;
+    const boxes = bot.inventory!.items().filter(item => shortName(item.name).endsWith('shulker_box')).slice();
+    for (const box of boxes) {
+      this.assertRunning();
+      const spot = this.findPlacementSpot();
+      const boxesBeforePlacement = this.countShulkers();
+      const oldHeld = bot.heldItem ?? null;
+      await bot.equip(box, 'hand');
+      await bot.placeBlock(spot.support, { x: 0, y: 1, z: 0 });
+      await sleep(250);
+      const placed = bot.blockAt(spot.target);
+      if (!placed || !shortName(placed.name).endsWith('shulker_box')) {
+        throw new Error('Shulker placement was not confirmed; restock paused.');
+      }
+      let container: any = null;
+      try {
+        container = await bot.openContainer(placed);
+        const contents: Item[] = container.items();
+        for (const item of contents) {
+          if (!wantedNames.includes(shortName(item.name)) || item.type === undefined || item.count <= 0) continue;
+          await container.withdraw(item.type, item.metadata ?? null, item.count);
+        }
+      } finally {
+        if (container) await container.close();
+      }
+      await sleep(150);
+      const shulkerBlock = bot.blockAt(spot.target);
+      if (!shulkerBlock || isAir(shulkerBlock)) throw new Error('The temporary shulker disappeared before recovery.');
+      await bot.dig(shulkerBlock);
+      const deadline = Date.now() + 7_000;
+      while (Date.now() < deadline && this.countShulkers() < boxesBeforePlacement) await sleep(150);
+      if (this.countShulkers() < boxesBeforePlacement) {
+        throw new Error('The opened shulker box was not recovered. Check the ground before continuing.');
+      }
+      if (oldHeld) await bot.equip(oldHeld, 'hand').catch(() => undefined);
+    }
+    return Math.max(0, this.countItems(wantedNames) - before);
+  }
+
+  private hasSilkTouch(item: Item): boolean {
+    if (item.enchants?.some(enchant => shortName(enchant.name) === 'silk_touch' && (enchant.lvl ?? 1) > 0)) return true;
+    return JSON.stringify(item.nbt ?? '').toLowerCase().includes('silk_touch');
+  }
+
+  private async getPickaxe(requireNoSilkTouch = false): Promise<Item> {
+    const bot = this.bot!;
+    const find = () => bot.inventory!.items().find(item =>
+      PICKAXES.some(name => shortName(item.name).includes(name)) && (!requireNoSilkTouch || !this.hasSilkTouch(item)));
+    let pickaxe = find();
+    if (!pickaxe && this.currentSettings?.builder.searchShulkers) {
+      await this.collectFromShulkers(PICKAXES);
+      pickaxe = find();
+    }
+    if (!pickaxe && this.currentSettings?.builder.kitbotRestock && this.currentSettings.builder.kitbotPickaxeRestock) {
+      await this.requestKitbotKit('Pickaxe', this.currentSettings.builder.pickaxeRestockAmount);
+      await this.collectFromShulkers(PICKAXES);
+      pickaxe = find();
+    }
+    if (!pickaxe) throw new Error(requireNoSilkTouch
+      ? 'A non-Silk-Touch pickaxe is required to turn ender chests into obsidian.'
+      : 'No pickaxe found after checking carried shulkers and enabled KitBot restocking.');
+    return pickaxe;
+  }
+
+  private async requestKitbotKit(kit: 'Echest' | 'Pickaxe' | 'Gapples', requestedAmount: number): Promise<void> {
+    const bot = this.bot!;
+    const amount = Math.max(1, Math.min(10, Math.floor(requestedAmount || 1)));
+    const boxesBefore = this.countShulkers();
+    let failure = '';
+    let accepted = false;
+    this.set({ phase: 'restocking', message: 'Ordering ' + kit + ' kits from KitBot1.' });
+    const onMessage = (raw: unknown) => {
+      const message = String(raw ?? '').replace(/§[0-9a-fk-or]/gi, '');
+      const lower = message.toLowerCase();
+      if (!accepted && lower.includes('kitbot1 wants to teleport to you')) {
+        accepted = true;
+        try { bot.chat('/tpy KitBot1'); } catch { failure = 'Could not accept KitBot1 teleport request.'; }
+      }
+      if (lower.includes('insufficient tokens') || lower.includes('insufficient stock') ||
+          lower.includes('unable to fulfill order') || (lower.includes('kit "') && lower.includes('not found')) ||
+          lower.includes('not whitelisted') || lower.includes('order cancelled') ||
+          lower.includes('error occurred') || lower.includes('teleport in time')) failure = message;
+    };
+    bot.on('messagestr', onMessage);
+    try {
+      bot.chat('/msg KitBot1 $kit ' + kit + ' ' + amount);
+      const deadline = Date.now() + 120_000;
+      while (Date.now() < deadline) {
+        this.assertRunning();
+        if (failure) throw new Error('KitBot restock failed: ' + failure);
+        if (this.countShulkers() >= boxesBefore + amount) {
+          if (this.currentSettings?.builder.kitbotCollectDelay) await sleep(2_000);
+          if (this.countShulkers() < boxesBefore + amount) throw new Error('KitBot did not deliver all ordered shulker boxes.');
+          this.set({ phase: 'restocking', message: 'KitBot delivery collected. Searching delivered shulker contents.' });
+          return;
+        }
+        await sleep(500);
+      }
+      throw new Error('KitBot did not deliver all ' + amount + ' shulkers within two minutes. Check the delivery area before retrying.');
+    } finally {
+      bot.removeListener?.('messagestr', onMessage);
+    }
+  }
+
+  private async ensureEnderChests(requiredExtra = 1): Promise<void> {
+    const settings = this.currentSettings!.builder;
+    const reserve = Math.max(0, Math.floor(settings.saveEnderChests || 0));
+    let count = this.countItems(['ender_chest']);
+    if (count >= reserve + requiredExtra) return;
+    if (settings.searchShulkers) {
+      await this.collectFromShulkers(['ender_chest']);
+      count = this.countItems(['ender_chest']);
+    }
+    if (count < reserve + requiredExtra && settings.kitbotRestock && settings.kitbotEChestRestock) {
+      await this.requestKitbotKit('Echest', settings.enderChestRestockAmount);
+      await this.collectFromShulkers(['ender_chest']);
+      count = this.countItems(['ender_chest']);
+    }
+    if (count < reserve + requiredExtra) {
+      throw new Error('Not enough loose ender chests after checking shulkers and KitBot. The configured reserve of ' + reserve + ' is protected.');
+    }
+  }
+
+  private async mineEnderChestsForObsidian(requiredObsidian: number): Promise<void> {
+    const settings = this.currentSettings!.builder;
+    if (!settings.mineEnderChests) throw new Error('Obsidian is missing and ender-chest mining is disabled.');
+    const bot = this.bot!;
+    let obsidian = this.countItems(['obsidian']);
+    while (obsidian < requiredObsidian) {
+      await this.ensureEnderChests(1);
+      const chests = bot.inventory!.items().filter(item => shortName(item.name) === 'ender_chest');
+      const chestCount = chests.reduce((sum, item) => sum + item.count, 0);
+      const reserve = Math.max(0, Math.floor(settings.saveEnderChests || 0));
+      if (chestCount <= reserve) throw new Error('Ender-chest reserve reached; refusing to consume saved chests.');
+      const spot = this.findPlacementSpot();
+      const oldHeld = bot.heldItem ?? null;
+      await bot.equip(chests[0], 'hand');
+      await bot.placeBlock(spot.support, { x: 0, y: 1, z: 0 });
+      await sleep(250);
+      const placed = bot.blockAt(spot.target);
+      if (!placed || shortName(placed.name) !== 'ender_chest') throw new Error('Ender-chest placement was not confirmed.');
+      const pickaxe = await this.getPickaxe(true);
+      await bot.equip(pickaxe, 'hand');
+      const before = this.countItems(['obsidian']);
+      await bot.dig(placed);
+      const deadline = Date.now() + 8_000;
+      while (Date.now() < deadline && this.countItems(['obsidian']) < before + 8) await sleep(150);
+      const after = this.countItems(['obsidian']);
+      if (after < before + 8) throw new Error('Ender chest did not yield eight confirmed obsidian. Mining stopped; it will not repeat automatically.');
+      obsidian = after;
+      if (oldHeld) await bot.equip(oldHeld, 'hand').catch(() => undefined);
+    }
+  }
+
+  private async ensurePavingMaterial(wanted: string): Promise<Item> {
+    const bot = this.bot!;
+    let material = bot.inventory!.items().find(item => normalized(item.name) === wanted && item.count > 0);
+    if (material) return material;
+    await this.collectFromShulkers([shortName(wanted)]);
+    material = bot.inventory!.items().find(item => normalized(item.name) === wanted && item.count > 0);
+    if (!material && shortName(wanted) === 'obsidian') {
+      await this.mineEnderChestsForObsidian(8);
+      material = bot.inventory!.items().find(item => normalized(item.name) === wanted && item.count > 0);
+    }
+    if (!material) throw new Error('Out of ' + shortName(wanted) + ' after checking shulkers and enabled ender-chest conversion.');
+    return material;
   }
 
   private async digCell(cell: PreviewCell): Promise<void> {
