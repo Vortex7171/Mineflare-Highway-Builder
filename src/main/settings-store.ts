@@ -46,19 +46,59 @@ function ensureUserData(): void {
   mkdirSync(app.getPath('userData'), { recursive: true, mode: 0o700 });
 }
 
+function boundedNumber(value: unknown, fallback: number, minimum: number, maximum: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.max(minimum, Math.min(maximum, value));
+}
+
+function booleanValue(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function stringList(value: unknown, fallback: string[]): string[] {
+  if (!Array.isArray(value)) return [...fallback];
+  const valid = value
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim().toLowerCase())
+    .filter((item) => /^[a-z0-9_.-]+:[a-z0-9_./-]+$/.test(item))
+    .slice(0, 24);
+  return valid.length ? [...new Set(valid)] : [...fallback];
+}
+
 function normalizeSettings(value: Partial<AppSettings> | undefined): AppSettings {
   const incoming = value ?? {};
-  const builder = incoming.builder ?? {};
+  const rawBuilder = incoming.builder && typeof incoming.builder === 'object' ? incoming.builder : {};
+  const builder = rawBuilder as Partial<BuilderSettings>;
   return {
-    ...DEFAULT_SETTINGS,
-    ...incoming,
-    host: typeof incoming.host === 'string' ? incoming.host.trim() : DEFAULT_SETTINGS.host,
-    port: Number.isInteger(incoming.port) && incoming.port! > 0 && incoming.port! <= 65535 ? incoming.port! : DEFAULT_SETTINGS.port,
-    version: typeof incoming.version === 'string' && incoming.version.trim() ? incoming.version.trim() : DEFAULT_SETTINGS.version,
-    username: typeof incoming.username === 'string' ? incoming.username.trim() : DEFAULT_SETTINGS.username,
+    host: typeof incoming.host === 'string' ? incoming.host.trim().slice(0, 253) : DEFAULT_SETTINGS.host,
+    port: Math.round(boundedNumber(incoming.port, DEFAULT_SETTINGS.port, 1, 65535)),
+    version: typeof incoming.version === 'string' && incoming.version.trim() ? incoming.version.trim().slice(0, 32) : DEFAULT_SETTINGS.version,
+    username: typeof incoming.username === 'string' ? incoming.username.trim().slice(0, 64) : DEFAULT_SETTINGS.username,
     authMode: incoming.authMode === 'microsoft' ? 'microsoft' : 'offline',
-    autoServerLogin: incoming.autoServerLogin !== false,
-    builder: { ...DEFAULT_BUILDER, ...builder },
+    autoServerLogin: booleanValue(incoming.autoServerLogin, DEFAULT_SETTINGS.autoServerLogin),
+    builder: {
+      enabled: booleanValue(builder.enabled, DEFAULT_BUILDER.enabled),
+      dryRun: true,
+      mode: builder.mode === 'pave' ? 'pave' : 'dig',
+      width: Math.round(boundedNumber(builder.width, DEFAULT_BUILDER.width, 1, 7)),
+      height: Math.round(boundedNumber(builder.height, DEFAULT_BUILDER.height, 2, 5)),
+      floorMode: builder.floorMode === 'place-missing' ? 'place-missing' : 'replace',
+      railings: booleanValue(builder.railings, DEFAULT_BUILDER.railings),
+      mineAboveRailings: booleanValue(builder.mineAboveRailings, DEFAULT_BUILDER.mineAboveRailings),
+      useThmSpeed: booleanValue(builder.useThmSpeed, DEFAULT_BUILDER.useThmSpeed),
+      highwaySpeed: boundedNumber(builder.highwaySpeed, DEFAULT_BUILDER.highwaySpeed, 0.1, 10),
+      blocksPerTick: boundedNumber(builder.blocksPerTick, DEFAULT_BUILDER.blocksPerTick, 1, 30),
+      placeRange: boundedNumber(builder.placeRange, DEFAULT_BUILDER.placeRange, 1, 6),
+      packetPlacement: false,
+      diggingMaterials: stringList(builder.diggingMaterials, DEFAULT_BUILDER.diggingMaterials),
+      pavingMaterials: stringList(builder.pavingMaterials, DEFAULT_BUILDER.pavingMaterials),
+      foodRestock: booleanValue(builder.foodRestock, DEFAULT_BUILDER.foodRestock),
+      foodItems: stringList(builder.foodItems, DEFAULT_BUILDER.foodItems),
+      kitbotRestock: booleanValue(builder.kitbotRestock, DEFAULT_BUILDER.kitbotRestock),
+      enderChestRestockAmount: Math.round(boundedNumber(builder.enderChestRestockAmount, DEFAULT_BUILDER.enderChestRestockAmount, 0, 64)),
+      pickaxeRestockAmount: Math.round(boundedNumber(builder.pickaxeRestockAmount, DEFAULT_BUILDER.pickaxeRestockAmount, 0, 64)),
+      restockSourceOrder: builder.restockSourceOrder === 'ender-chest-first' ? 'ender-chest-first' : 'kitbot-first',
+    },
   };
 }
 
