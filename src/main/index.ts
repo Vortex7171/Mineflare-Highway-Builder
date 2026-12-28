@@ -65,7 +65,7 @@ ipcMain.handle('bot:connect', async () => {
 });
 
 ipcMain.handle('bot:disconnect', () => botSession.disconnect());
-ipcMain.handle('builder:preview', () => botSession.previewSection());
+ipcMain.handle('builder:preview', (_event, settings?: AppSettings) => botSession.previewSection(settings));
 
 ipcMain.handle('shell:open-external', async (_event, url: string) => {
   const parsed = new URL(url);
