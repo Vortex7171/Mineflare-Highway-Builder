@@ -339,7 +339,9 @@ export class HighwayEngine {
       if (lower.includes('insufficient tokens') || lower.includes('insufficient stock') ||
           lower.includes('unable to fulfill order') || (lower.includes('kit "') && lower.includes('not found')) ||
           lower.includes('not whitelisted') || lower.includes('order cancelled') ||
-          lower.includes('error occurred') || lower.includes('teleport in time')) failure = message;
+          lower.includes('voucher credits') || lower.includes('cooldown') ||
+          lower.includes('error occurred') || lower.includes('teleport in time') ||
+          lower.includes('teleport failed') || lower.includes('timed out')) failure = message;
     };
     bot.on('messagestr', onMessage);
     try {
