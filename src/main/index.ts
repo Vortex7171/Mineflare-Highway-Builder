@@ -16,7 +16,7 @@ function sendToRenderer(channel: string, payload: unknown): void {
 
 botSession.on('status', (snapshot) => sendToRenderer('bot:status', snapshot));
 botSession.on('log', (entry) => sendToRenderer('bot:log', entry));
-botSession.on('device-code', (info) => sendToRenderer('auth:device-code', info));
+botSession.on('device-code', (info) => sendToRenderer('auth:device-code', info));\nbotSession.on('builder-progress', (progress) => sendToRenderer('builder:progress', progress));
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -65,7 +65,7 @@ ipcMain.handle('bot:connect', async () => {
 });
 
 ipcMain.handle('bot:disconnect', () => botSession.disconnect());
-ipcMain.handle('builder:preview', (_event, settings?: AppSettings) => botSession.previewSection(settings));
+ipcMain.handle('builder:preview', (_event, settings?: AppSettings) => botSession.previewSection(settings));\nipcMain.handle('builder:start', () => botSession.startBuilder());\nipcMain.handle('builder:stop', () => botSession.stopBuilder());
 
 ipcMain.handle('shell:open-external', async (_event, url: string) => {
   const parsed = new URL(url);
