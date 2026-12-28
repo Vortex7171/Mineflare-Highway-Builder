@@ -30,7 +30,7 @@ export function readServerPassword(): string {
 }
 
 export function saveServerPassword(password: string): { persisted: boolean; secureVaultAvailable: boolean } {
-  if (password.length > 128 || /[\\r\\n\\0]/.test(password)) {
+  if (password.length > 128 || /[\r\n\0]/.test(password)) {
     throw new Error('Server passwords must be 128 characters or fewer and cannot contain line breaks.');
   }
   memoryPassword = password;
