@@ -1,3 +1,6 @@
+import { app } from 'electron';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import mineflayer from '@wp2508/mineflayer';
 import type { AppSettings, DeviceCodeInfo, LogEntry, RuntimeSnapshot } from '../shared/types';
@@ -15,14 +18,10 @@ export class BotSession extends EventEmitter {
   private settings: AppSettings | null = null;
   private serverPassword = '';
   private loginAttempted = false;
+  private lastPositionUpdateAt = 0;
   private snapshot: RuntimeSnapshot = {
-    connection: 'disconnected',
-    serverAuth: 'not-checked',
-    username: '',
-    host: '',
-    position: null,
-    lastError: null,
-    updatedAt: Date.now(),
+    connection: 'disconnected', serverAuth: 'not-checked', username: '', host: '',
+    position: null, lastError: null, updatedAt: Date.now(),
   };
 
   getSnapshot(): RuntimeSnapshot {
@@ -42,27 +41,19 @@ export class BotSession extends EventEmitter {
     if (this.bot) throw new Error('A Minecraft connection is already active.');
     if (!settings.host.trim()) throw new Error('Enter a server address first.');
     if (!settings.username.trim()) throw new Error('Enter a Minecraft username or Microsoft email first.');
+    if (!Number.isInteger(settings.port) || settings.port < 1 || settings.port > 65535) throw new Error('Server port must be between 1 and 65535.');
 
     this.settings = settings;
     this.serverPassword = password;
     this.loginAttempted = false;
-    this.update({
-      connection: 'connecting',
-      serverAuth: 'not-checked',
-      username: settings.username,
-      host: settings.host,
-      position: null,
-      lastError: null,
-    });
+    this.lastPositionUpdateAt = 0;
+    this.update({ connection: 'connecting', serverAuth: 'not-checked', username: settings.username, host: settings.host, position: null, lastError: null });
     this.log('info', `Connecting to ${settings.host}:${settings.port} (${settings.version}).`);
 
     try {
       const options: Record<string, unknown> = {
-        host: settings.host,
-        port: settings.port,
-        username: settings.username,
-        version: settings.version,
-        auth: settings.authMode === 'microsoft' ? 'microsoft' : 'offline',
+        host: settings.host, port: settings.port, username: settings.username,
+        version: settings.version, auth: settings.authMode === 'microsoft' ? 'microsoft' : 'offline',
         hideErrors: true,
       };
       if (settings.authMode === 'microsoft') {
@@ -77,7 +68,6 @@ export class BotSession extends EventEmitter {
           this.log('info', 'Microsoft sign-in code created. Complete it in your browser.');
         };
       }
-
       this.bot = mineflayer.createBot(options as any) as unknown as BotLike;
       this.attachEvents(this.bot);
       return this.getSnapshot();
@@ -92,10 +82,7 @@ export class BotSession extends EventEmitter {
   }
 
   private microsoftProfileFolder(): string {
-    // Mineflayer's Microsoft token cache stays in Electron userData, never in the renderer or repository.
-    const { app } = require('electron') as typeof import('electron');
-    const { mkdirSync } = require('node:fs');
-    const { join } = require('node:path');
+    // Mineflayer's Microsoft token cache stays under Electron userData, never in the renderer or repository.
     const path = join(app.getPath('userData'), 'minecraft-auth');
     mkdirSync(path, { recursive: true, mode: 0o700 });
     return path;
@@ -106,38 +93,29 @@ export class BotSession extends EventEmitter {
       this.update({ connection: 'connected', serverAuth: 'waiting-for-prompt' });
       this.log('info', 'Minecraft protocol login completed. Waiting for the server world/authentication prompt.');
     });
-
     bot.on('spawn', () => {
       const p = bot.entity?.position;
-      this.update({
-        connection: 'connected',
-        position: p ? { x: p.x, y: p.y, z: p.z } : null,
-      });
+      this.update({ connection: 'connected', position: p ? { x: p.x, y: p.y, z: p.z } : null });
       this.log('info', 'Player entity spawned. Builder remains stopped until the highway engine is enabled.');
     });
-
     bot.on('move', () => {
+      const now = Date.now();
+      if (now - this.lastPositionUpdateAt < 250) return;
+      this.lastPositionUpdateAt = now;
       const p = bot.entity?.position;
       if (p) this.update({ position: { x: p.x, y: p.y, z: p.z } });
     });
-
     bot.on('messagestr', (raw: string) => this.handleServerMessage(String(raw ?? '')));
-    bot.on('message', (raw: any) => {
-      if (raw && typeof raw.toString === 'function') this.handleServerMessage(raw.toString());
-    });
-
     bot.on('kicked', (reason: unknown) => {
       const message = this.redact(this.safeReason(reason));
       this.update({ connection: 'error', lastError: `Server kicked the client: ${message}` });
       this.log('warn', `Server kicked the client: ${message}`);
     });
-
     bot.on('error', (error: unknown) => {
       const message = this.redact(this.safeReason(error));
       this.update({ connection: 'error', lastError: message });
       this.log('error', message);
     });
-
     bot.on('end', () => {
       this.update({ connection: 'disconnected', position: null });
       this.log('warn', 'Minecraft connection ended.');
@@ -175,7 +153,6 @@ export class BotSession extends EventEmitter {
       }
       return;
     }
-
     if (/(successfully logged in|logged in successfully|you are now logged in|authentication successful|already logged in)/i.test(lower)) {
       this.update({ serverAuth: 'confirmed' });
       this.log('info', 'Server authentication appears to be confirmed.');
