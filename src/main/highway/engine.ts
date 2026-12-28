@@ -385,6 +385,7 @@ export class HighwayEngine {
       if (!obsidianStack && this.freeInventorySlots() <= minimumEmpty) {
         throw new Error('Not enough free inventory space to collect the eight obsidian while preserving the configured empty-slot reserve.');
       }
+      const pickaxe = await this.getPickaxe(true);
       const spot = this.findPlacementSpot();
       const oldHeld = bot.heldItem ?? null;
       await bot.equip(chests[0], 'hand');
@@ -392,7 +393,6 @@ export class HighwayEngine {
       await sleep(250);
       const placed = bot.blockAt(spot.target);
       if (!placed || shortName(placed.name) !== 'ender_chest') throw new Error('Ender-chest placement was not confirmed.');
-      const pickaxe = await this.getPickaxe(true);
       await bot.equip(pickaxe, 'hand');
       const before = this.countItems(['obsidian']);
       await bot.dig(placed);
