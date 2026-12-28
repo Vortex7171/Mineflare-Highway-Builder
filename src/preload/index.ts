@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { AppSettings, DeviceCodeInfo, LogEntry, MineflareApi, PublicSettings, RuntimeSnapshot } from '../shared/types';
+import type { AppSettings, DeviceCodeInfo, LogEntry, MineflareApi, PreviewReport, PublicSettings, RuntimeSnapshot } from '../shared/types';
 
 const api: MineflareApi = {
   loadSettings: () => ipcRenderer.invoke('app:load-settings') as Promise<PublicSettings>,
@@ -8,6 +8,7 @@ const api: MineflareApi = {
   clearServerPassword: () => ipcRenderer.invoke('app:clear-server-password') as Promise<PublicSettings>,
   connect: () => ipcRenderer.invoke('bot:connect') as Promise<RuntimeSnapshot>,
   disconnect: () => ipcRenderer.invoke('bot:disconnect') as Promise<RuntimeSnapshot>,
+  previewSection: () => ipcRenderer.invoke('builder:preview') as Promise<PreviewReport>,
   openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url) as Promise<void>,
   onStatus: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, value: RuntimeSnapshot) => callback(value);
