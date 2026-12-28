@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { AppSettings, DeviceCodeInfo, LogEntry, PreviewReport, PublicSettings, RuntimeSnapshot } from '../../shared/types';
+import type { AppSettings, BuilderProgress, DeviceCodeInfo, LogEntry, PreviewReport, PublicSettings, RuntimeSnapshot } from '../../shared/types';
 
 const initialSettings: AppSettings = {
   host: '',
@@ -56,7 +56,7 @@ export default function App() {
   const [serverPassword, setServerPassword] = useState('');
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [deviceCode, setDeviceCode] = useState<DeviceCodeInfo | null>(null);
-  const [preview, setPreview] = useState<PreviewReport | null>(null);
+  const [preview, setPreview] = useState<PreviewReport | null>(null);\n  const [builderProgress, setBuilderProgress] = useState<BuilderProgress>({ running: false, phase: 'idle', completed: 0, total: 0, broken: 0, placed: 0, message: 'Builder stopped.' });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -125,6 +125,26 @@ export default function App() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not scan the next highway section.');
     } finally { setBusy(false); }
+  }
+
+  async function startBuilder() {
+    setError(''); setNotice('');
+    try {
+      const saved = await window.mineflare.saveSettings(settings);
+      setPublicSettings(saved);
+      setBusy(false);
+      setNotice('Builder started. It will process the scanned section only and will pause rather than walk into unscanned terrain.');
+      void window.mineflare.startBuilder().catch((cause) => {
+        setError(cause instanceof Error ? cause.message : 'Builder could not start.');
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not save builder settings.');
+    } finally { setBusy(false); }
+  }
+
+  async function stopBuilder() {
+    try { setBuilderProgress(await window.mineflare.stopBuilder()); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not stop builder.'); }
   }
 
   async function disconnect() {
@@ -237,7 +257,7 @@ export default function App() {
 
         {activeTab === 'builder' && (
           <div className="builder-page">
-            <section className="panel builder-banner"><div><div className="eyebrow accent">BUILDER ENGINE · MILESTONE 02</div><h2>Highway automation is being ported</h2><p>The configuration model is ready, but the movement and block-interaction engine is not enabled. This prevents an untested bot from changing the world.</p></div><span className="tag tag-amber">PREVIEW ONLY</span></section>
+            <section className="panel builder-banner"><div><div className="eyebrow accent">LIVE BUILDER ENGINE</div><h2>Dig and pave a scanned section</h2><p>The builder validates the visible section, checks inventory, then verifies each block change. It deliberately does not walk forward into unscanned terrain.</p><div className="form-actions">{!builderProgress.running ? <button className="primary-button" disabled={!connected || busy || !preview || settings.builder.dryRun} onClick={startBuilder}>Start building</button> : <button className="danger-button" onClick={stopBuilder}>Stop builder</button>}<span className="tag tag-muted">{builderProgress.phase.toUpperCase()}</span></div><p>{builderProgress.message}</p><p>Completed {builderProgress.completed}/{builderProgress.total} · broken {builderProgress.broken} · placed {builderProgress.placed}</p></div><span className="tag tag-amber">{settings.builder.dryRun ? 'DRY RUN ON' : 'WORLD EDITS ENABLED'}</span></section>
             <section className="panel settings-panel"><div className="panel-heading"><div><div className="eyebrow">CURRENT PROFILE</div><h2>Highway profile</h2></div><span className="tag tag-muted">SAVED LOCALLY</span></div>
               <div className="preview-toolbar">
                 <div><strong>Live world preview</strong><small>Scan the next six blocks in front of the connected player.</small></div>
@@ -330,7 +350,7 @@ export default function App() {
                 <label className="toggle-row"><span><strong>Disconnect when finished</strong><small>End the bot session after the configured job completes.</small></span><input type="checkbox" checked={settings.builder.disconnectOnFinish} onChange={(e) => updateBuilder('disconnectOnFinish', e.target.checked)} /></label>
                 <label className="toggle-row"><span><strong>Statistics logging</strong><small>Track placed/broken blocks and restock events.</small></span><input type="checkbox" checked={settings.builder.statisticsEnabled} onChange={(e) => updateBuilder('statisticsEnabled', e.target.checked)} /></label>
               </div>
-              <div className="dry-run-note"><span className="status-dot amber" /><div><strong>Dry-run is permanently on in this milestone.</strong><p>Settings can be edited and saved, but no block-breaking or block-placement actions can be started yet.</p></div></div>
+              <label className="toggle-row"><span><strong>Dry-run mode</strong><small>Keep enabled to prevent world changes. Turn off only when you are ready to let Mineflare dig or place blocks.</small></span><input type="checkbox" checked={settings.builder.dryRun} onChange={(e) => updateBuilder('dryRun', e.target.checked)} /></label><div className="dry-run-note"><span className="status-dot amber" /><div><strong>Safety limits</strong><p>One scanned section per run. The bot pauses on unknown blocks, missing supplies, unsafe blocks, failed verification, death or player movement. No anti-cheat bypass or packet placement is used.</p></div></div>
               <div className="form-actions"><button className="primary-button" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save builder profile'}</button></div>
             </section>
           </div>
