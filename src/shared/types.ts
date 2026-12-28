@@ -9,6 +9,20 @@ export interface BuilderSettings {
   width: number;
   height: number;
   floorMode: FloorMode;
+  autoAlign: boolean;
+  cornerSupportBlock: boolean;
+  rotation: 'none' | 'mine' | 'place' | 'both';
+  catchUpPacing: boolean;
+  pauseOnLag: boolean;
+  resumeTps: number;
+  checkBehind: boolean;
+  mineLookahead: boolean;
+  adaptiveMining: boolean;
+  adaptivePlacements: boolean;
+  instamineBypass: boolean;
+  doubleMine: boolean;
+  fastBreak: boolean;
+  speedmine: boolean;
   railings: boolean;
   mineAboveRailings: boolean;
   useThmSpeed: boolean;
@@ -19,11 +33,37 @@ export interface BuilderSettings {
   diggingMaterials: string[];
   pavingMaterials: string[];
   foodRestock: boolean;
+  foodManagement: 'none' | 'auto-eat';
+  saveFood: number;
+  keepTrashBlockStacks: number;
+  ejectUselessShulkers: boolean;
+  searchShulkers: boolean;
+  searchEnderChest: boolean;
+  mineEnderChests: boolean;
+  saveEnderChests: number;
+  manageHotbar: boolean;
+  minimumEmptySlots: number;
+  protectedItems: string[];
+  shulkerPickupRecovery: boolean;
+  shulkerPickupTimeoutSeconds: number;
   foodItems: string[];
   kitbotRestock: boolean;
+  kitbotEChestRestock: boolean;
+  kitbotPickaxeRestock: boolean;
+  kitbotFoodRestock: boolean;
+  kitbotCollectDelay: boolean;
+  kitbotPauseRestockNearby: boolean;
+  kitbotUpdateIntervalMinutes: number;
+  autoUpdates: boolean;
+  updateOnFinish: boolean;
   enderChestRestockAmount: number;
   pickaxeRestockAmount: number;
   restockSourceOrder: 'kitbot-first' | 'ender-chest-first';
+  reconnectOnDisconnect: boolean;
+  resumeAfterReconnect: boolean;
+  disconnectOnFinish: boolean;
+  statisticsEnabled: boolean;
+  statisticsIntervalMinutes: number;
 }
 
 export interface AppSettings {
