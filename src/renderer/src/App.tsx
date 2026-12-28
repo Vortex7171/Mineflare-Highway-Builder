@@ -134,7 +134,7 @@ export default function App() {
       setPublicSettings(saved);
       setBusy(false);
       setNotice('Builder started. It will process the scanned section only and will pause rather than walk into unscanned terrain.');
-      void window.mineflare.startBuilder().catch((cause) => {
+      void window.mineflare.startBuilder(settings).catch((cause) => {
         setError(cause instanceof Error ? cause.message : 'Builder could not start.');
       });
     } catch (cause) {
