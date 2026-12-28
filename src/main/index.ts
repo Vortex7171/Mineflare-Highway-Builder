@@ -65,7 +65,7 @@ ipcMain.handle('bot:connect', async () => {
 });
 
 ipcMain.handle('bot:disconnect', () => botSession.disconnect());
-ipcMain.handle('builder:preview', (_event, settings?: AppSettings) => botSession.previewSection(settings));\nipcMain.handle('builder:start', () => botSession.startBuilder());\nipcMain.handle('builder:stop', () => botSession.stopBuilder());
+ipcMain.handle('builder:preview', (_event, settings?: AppSettings) => botSession.previewSection(settings));\nipcMain.handle('builder:start', (_event, settings?: AppSettings) => botSession.startBuilder(settings));\nipcMain.handle('builder:stop', () => botSession.stopBuilder());
 
 ipcMain.handle('shell:open-external', async (_event, url: string) => {
   const parsed = new URL(url);
