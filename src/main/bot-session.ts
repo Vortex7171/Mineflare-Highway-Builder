@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import mineflayer from '@wp2508/mineflayer';
 import type { AppSettings, BuilderProgress, DeviceCodeInfo, LogEntry, PreviewReport, RuntimeSnapshot } from '../shared/types';
-import { createHighwayPreview } from './highway/preview';\nimport { HighwayEngine } from './highway/engine';
+import { createHighwayPreview } from './highway/preview';
+import { HighwayEngine } from './highway/engine';
 
 type BotLike = {
   on(event: string, listener: (...args: any[]) => void): BotLike;
@@ -114,7 +115,8 @@ export class BotSession extends EventEmitter {
 
   async startBuilder(settings?: AppSettings): Promise<BuilderProgress> {
     if (!this.bot || this.snapshot.connection !== 'connected') throw new Error('Connect the bot and wait for spawn before starting the builder.');
-    if (settings) this.settings = settings;\n    if (!this.settings) throw new Error('Builder settings are unavailable.');
+    if (settings) this.settings = settings;
+    if (!this.settings) throw new Error('Builder settings are unavailable.');
     if (['prompt-detected', 'password-required', 'submitted'].includes(this.snapshot.serverAuth)) {
       throw new Error('Complete the server /login authentication before starting the builder.');
     }
