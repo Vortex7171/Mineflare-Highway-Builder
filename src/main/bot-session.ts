@@ -149,16 +149,19 @@ export class BotSession extends EventEmitter {
     });
     bot.on('messagestr', (raw: string) => this.handleServerMessage(String(raw ?? '')));
     bot.on('kicked', (reason: unknown) => {
+      this.builder.stop('Server kicked the bot.');
       const message = this.redact(this.safeReason(reason));
       this.update({ connection: 'error', lastError: `Server kicked the client: ${message}` });
       this.log('warn', `Server kicked the client: ${message}`);
     });
     bot.on('error', (error: unknown) => {
+      this.builder.stop('Bot connection error.');
       const message = this.redact(this.safeReason(error));
       this.update({ connection: 'error', lastError: message });
       this.log('error', message);
     });
     bot.on('end', () => {
+      this.builder.stop('Minecraft connection ended.');
       this.update({ connection: 'disconnected', position: null });
       this.log('warn', 'Minecraft connection ended.');
       this.bot = null;
