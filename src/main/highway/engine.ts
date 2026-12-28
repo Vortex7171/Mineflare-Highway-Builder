@@ -303,6 +303,10 @@ export class HighwayEngine {
   private async requestKitbotKit(kit: 'Echest' | 'Pickaxe' | 'Gapples', requestedAmount: number): Promise<void> {
     const bot = this.bot!;
     const amount = Math.max(1, Math.min(10, Math.floor(requestedAmount || 1)));
+    const minimumEmpty = Math.max(0, Math.floor(this.currentSettings?.builder.minimumEmptySlots ?? 0));
+    if (this.freeInventorySlots() < amount + minimumEmpty) {
+      throw new Error('Free up at least ' + (amount + minimumEmpty) + ' main-inventory slots before ordering ' + amount + ' KitBot shulkers.');
+    }
     if (this.currentSettings?.builder.kitbotPauseRestockNearby) {
       const nearby = bot.players?.KitBot1?.entity?.position;
       const player = bot.entity!.position!;
