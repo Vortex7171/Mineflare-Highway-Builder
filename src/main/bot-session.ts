@@ -3,6 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import mineflayer from '@wp2508/mineflayer';
+import { Vec3 } from 'vec3';
+import { pathfinder, Movements, goals } from 'mineflayer-pathfinder';
 import type { AppSettings, BuilderProgress, DeviceCodeInfo, LogEntry, PreviewReport, RuntimeSnapshot } from '../shared/types';
 import { createHighwayPreview } from './highway/preview';
 import { HighwayEngine } from './highway/engine';
@@ -13,7 +15,13 @@ type BotLike = {
   quit(reason?: string): void;
   end(reason?: string): void;
   entity?: { position?: { x: number; y: number; z: number }; yaw?: number };
-  blockAt?(position: { x: number; y: number; z: number }): { name: string; boundingBox?: string } | null;
+  blockAt?(position: any): { name: string; boundingBox?: string; position?: any } | null;
+  _client?: { write(name: string, data: any): void };
+  game?: { dimension?: string; gameMode?: string | number };
+  findBlock?(options: any): any;
+  pathfinder?: { setMovements(movements: any): void; setGoal(goal: any): void; isMoving(): boolean; stop(): void };
+  loadPlugin?(plugin: any): void;
+  setControlState?(control: string, state: boolean): void;
 };
 
 export class BotSession extends EventEmitter {
@@ -22,6 +30,12 @@ export class BotSession extends EventEmitter {
   private settings: AppSettings | null = null;
   private serverPassword = '';
   private loginAttempted = false;
+  private joinPayloadSent = false;
+  private joinFlowStarted = false;
+  private joinFlowTimer: ReturnType<typeof setTimeout> | null = null;
+  private joinStage: 'waiting' | 'cracked-login' | 'cracked-lobby' | 'main-lobby' | 'transfer' | 'ready' = 'waiting';
+  private portalAttempts = 0;
+  private lastJoinPosition: { x: number; y: number; z: number } | null = null;
   private lastPositionUpdateAt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private reconnectAttempts = 0;
@@ -56,6 +70,12 @@ export class BotSession extends EventEmitter {
     this.settings = settings;
     if (password) this.serverPassword = password;
     this.loginAttempted = false;
+    this.joinPayloadSent = false;
+    this.joinFlowStarted = false;
+    this.joinStage = 'waiting';
+    this.portalAttempts = 0;
+    if (this.joinFlowTimer) clearTimeout(this.joinFlowTimer);
+    this.joinFlowTimer = null;
     this.lastPositionUpdateAt = 0;
     this.update({ connection: 'connecting', serverAuth: 'not-checked', username: settings.username, host: settings.host, position: null, lastError: null });
     this.log('info', `Connecting to ${settings.host}:${settings.port} (${settings.version}).`);
@@ -79,6 +99,7 @@ export class BotSession extends EventEmitter {
         };
       }
       this.bot = mineflayer.createBot(options as any) as unknown as BotLike;
+      this.bot.loadPlugin?.(pathfinder);
       this.attachEvents(this.bot);
       return this.getSnapshot();
     } catch (error) {
@@ -109,7 +130,7 @@ export class BotSession extends EventEmitter {
       settings,
       { x: position.x, y: position.y, z: position.z },
       yaw,
-      (x, y, z) => bot.blockAt?.({ x, y, z }) ?? null,
+      (x, y, z) => bot.blockAt?.(new Vec3(x, y, z)) ?? null,
       6,
     );
   }
@@ -123,7 +144,13 @@ export class BotSession extends EventEmitter {
     }
     if (this.settings.builder.dryRun) throw new Error('Dry-run is enabled. Turn it off in the builder settings to allow block changes.');
     const preview = this.previewSection(this.settings);
-    return this.builder.start(this.bot as any, this.settings, preview);
+    const rawBot = this.bot;
+    const safeBot = new Proxy(rawBot as any, { get(target, property) {
+      if (property === 'blockAt') return (position: { x: number; y: number; z: number }) => target.blockAt(new Vec3(position.x, position.y, position.z));
+      const value = Reflect.get(target, property, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    } });
+    return this.builder.start(safeBot, this.settings, preview);
   }
 
   stopBuilder(): BuilderProgress {
@@ -134,12 +161,14 @@ export class BotSession extends EventEmitter {
     bot.on('login', () => {
       this.update({ connection: 'connected', serverAuth: 'waiting-for-prompt' });
       this.log('info', 'Minecraft protocol login completed. Waiting for the server world/authentication prompt.');
+      this.sendAnarchyJoinPayload(bot);
     });
     bot.on('spawn', () => {
       const p = bot.entity?.position;
       this.reconnectAttempts = 0;
       this.update({ connection: 'connected', position: p ? { x: p.x, y: p.y, z: p.z } : null });
-      this.log('info', 'Player entity spawned. Builder remains stopped until the highway engine is enabled.');
+      this.log('info', 'Player entity spawned. Detecting lobby stage before marking the server ready.');
+      this.beginJoinFlow(bot);
     });
     bot.on('move', () => {
       const now = Date.now();
@@ -147,6 +176,7 @@ export class BotSession extends EventEmitter {
       this.lastPositionUpdateAt = now;
       const p = bot.entity?.position;
       if (p) this.update({ position: { x: p.x, y: p.y, z: p.z } });
+      this.advanceJoinFlow(bot);
     });
     bot.on('messagestr', (raw: string) => this.handleServerMessage(String(raw ?? '')));
     bot.on('kicked', (reason: unknown) => {
@@ -167,12 +197,147 @@ export class BotSession extends EventEmitter {
       this.log('warn', 'Minecraft connection ended.');
       this.bot = null;
       this.loginAttempted = false;
+      this.stopJoinFlow();
       if (!this.intentionalDisconnect && this.settings?.builder.reconnectOnDisconnect) {
         this.scheduleReconnect();
       } else {
         this.serverPassword = '';
       }
     });
+  }
+
+  private sendAnarchyJoinPayload(bot: BotLike): void {
+    if (this.joinPayloadSent || !/6b6t\\.org/i.test(this.settings?.host ?? '')) return;
+    const client = bot._client;
+    if (!client) { this.log('warn', 'Could not send AnarchyMod join payload: protocol client is unavailable.'); return; }
+    try {
+      client.write('custom_payload', { channel: 'anarchymod:join', data: Buffer.alloc(0) });
+      this.joinPayloadSent = true;
+      this.log('info', 'Sent the anarchymod:join compatibility payload for 6b6t.');
+    } catch (error) {
+      try {
+        client.write('plugin_message', { channel: 'anarchymod:join', data: Buffer.alloc(0) });
+        this.joinPayloadSent = true;
+        this.log('info', 'Sent the legacy anarchymod:join compatibility payload for 6b6t.');
+      } catch (fallbackError) {
+        this.log('warn', 'AnarchyMod join payload was not accepted by this protocol version: ' + this.safeReason(fallbackError));
+      }
+    }
+  }
+
+  private beginJoinFlow(bot: BotLike): void {
+    if (this.joinFlowStarted) return;
+    this.joinFlowStarted = true;
+    this.lastJoinPosition = bot.entity?.position ? { ...bot.entity.position } : null;
+    this.log('info', 'Join flow started. Waiting for lobby state to settle before portal navigation.');
+    this.joinFlowTimer = setTimeout(() => this.advanceJoinFlow(bot), 5_000);
+    this.advanceJoinFlow(bot);
+  }
+
+  private stopJoinFlow(): void {
+    if (this.joinFlowTimer) clearTimeout(this.joinFlowTimer);
+    this.joinFlowTimer = null;
+    this.joinFlowStarted = false;
+    this.joinStage = 'waiting';
+    this.portalAttempts = 0;
+    this.lastJoinPosition = null;
+  }
+
+  private advanceJoinFlow(bot: BotLike): void {
+    if (this.bot !== bot || !this.joinFlowStarted || !bot.entity?.position) return;
+    const gameMode = String(bot.game?.gameMode ?? '').toLowerCase();
+    const dimension = String(bot.game?.dimension ?? '').toLowerCase();
+    const pos = bot.entity.position;
+    const isSurvival = gameMode === 'survival' || gameMode === '0';
+    const isAdventure = gameMode === 'adventure' || gameMode === '2';
+    if (isSurvival) {
+      if (this.joinStage !== 'ready') this.log('info', 'Main survival server detected. Join flow complete; builder is now available.');
+      this.joinStage = 'ready';
+      if (this.joinFlowTimer) clearTimeout(this.joinFlowTimer);
+      this.joinFlowTimer = null;
+      return;
+    }
+    const prompt = this.snapshot.serverAuth === 'prompt-detected' || this.snapshot.serverAuth === 'submitted' || this.snapshot.serverAuth === 'confirmed';
+    if (prompt && this.joinStage !== 'cracked-login') {
+      this.joinStage = 'cracked-login';
+      this.log('info', 'Cracked-login stage detected. Waiting for authentication and lobby teleport.');
+      return;
+    }
+    if (this.joinStage === 'cracked-login' && this.snapshot.serverAuth !== 'confirmed') return;
+    if (dimension.includes('the_end') && isAdventure) {
+      if (this.joinStage !== 'cracked-lobby') {
+        this.joinStage = 'cracked-lobby';
+        this.log('info', 'Cracked lobby detected. Waiting five seconds before searching for its portal.');
+        this.schedulePortalNavigation(bot, 5_000);
+      }
+      return;
+    }
+    if (dimension.includes('overworld') && isAdventure) {
+      if (this.joinStage !== 'main-lobby') {
+        this.joinStage = 'main-lobby';
+        this.log('info', 'Main lobby detected. Waiting five seconds before searching for the next portal.');
+        this.schedulePortalNavigation(bot, 5_000);
+      }
+      return;
+    }
+    if (this.joinStage === 'cracked-lobby' || this.joinStage === 'main-lobby') {
+      this.joinStage = 'transfer';
+      this.log('info', 'Lobby transition detected. Waiting for the next server stage.');
+    }
+  }
+
+  private schedulePortalNavigation(bot: BotLike, delay: number): void {
+    if (this.joinFlowTimer) clearTimeout(this.joinFlowTimer);
+    this.joinFlowTimer = setTimeout(() => this.navigateToLobbyPortal(bot), delay);
+  }
+
+  private navigateToLobbyPortal(bot: BotLike): void {
+    if (this.bot !== bot || !this.joinFlowStarted || !bot.entity?.position || this.joinStage === 'ready') return;
+    if (!bot.pathfinder || !bot.findBlock) {
+      this.log('error', 'Portal navigation is unavailable because Mineflayer pathfinder did not load.');
+      return;
+    }
+    const origin = bot.entity.position;
+    const portal = bot.findBlock({ matching: (block: any) => block?.name === 'nether_portal', maxDistance: 96, count: 1 });
+    if (!portal?.position) {
+      this.log('warn', 'No loaded nether portal found within 96 blocks. Will retry in 10 seconds.');
+      this.schedulePortalNavigation(bot, 10_000);
+      return;
+    }
+    try {
+      const movements = new Movements(bot as any);
+      movements.canDig = false;
+      movements.allow1by1towers = false;
+      bot.pathfinder.setMovements(movements);
+      bot.pathfinder.setGoal(new goals.GoalNear(portal.position.x, portal.position.y, portal.position.z, 1));
+      this.portalAttempts += 1;
+      this.log('info', `Walking to lobby portal at ${portal.position.x} ${portal.position.y} ${portal.position.z} (attempt ${this.portalAttempts}).`);
+      const deadline = Date.now() + 180_000;
+      const check = () => {
+        if (this.bot !== bot || !this.joinFlowStarted || this.joinStage === 'ready') return;
+        const current = bot.entity?.position;
+        if (!current) return;
+        const atPortal = Math.hypot(current.x - (portal.position.x + 0.5), current.y - portal.position.y, current.z - (portal.position.z + 0.5)) < 2.5;
+        if (atPortal) {
+          bot.pathfinder?.setGoal(null);
+          this.log('info', 'Reached portal area. Waiting for server transfer.');
+          this.joinStage = 'transfer';
+          this.schedulePortalNavigation(bot, 12_000);
+          return;
+        }
+        if (Date.now() >= deadline) {
+          bot.pathfinder?.setGoal(null);
+          this.log('warn', 'Portal path timed out. Retrying portal search in 10 seconds.');
+          this.schedulePortalNavigation(bot, 10_000);
+          return;
+        }
+        this.joinFlowTimer = setTimeout(check, 1_000);
+      };
+      this.joinFlowTimer = setTimeout(check, 1_000);
+    } catch (error) {
+      this.log('error', 'Could not start portal path: ' + this.safeReason(error));
+      this.schedulePortalNavigation(bot, 10_000);
+    }
   }
 
   private handleServerMessage(raw: string): void {
