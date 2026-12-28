@@ -144,7 +144,10 @@ export interface MineflareApi {
   saveSettings(settings: AppSettings, serverPassword?: string): Promise<PublicSettings>;
   clearServerPassword(): Promise<PublicSettings>;
   connect(): Promise<RuntimeSnapshot>;
-  previewSection(settings?: AppSettings): Promise<PreviewReport>;\n  startBuilder(settings: AppSettings): Promise<BuilderProgress>;\n  stopBuilder(): Promise<BuilderProgress>;\n  onBuilderProgress(callback: (progress: BuilderProgress) => void): () => void;
+  previewSection(settings?: AppSettings): Promise<PreviewReport>;
+  startBuilder(settings: AppSettings): Promise<BuilderProgress>;
+  stopBuilder(): Promise<BuilderProgress>;
+  onBuilderProgress(callback: (progress: BuilderProgress) => void): () => void;
   disconnect(): Promise<RuntimeSnapshot>;
   openExternal(url: string): Promise<void>;
   onStatus(callback: (snapshot: RuntimeSnapshot) => void): () => void;
