@@ -12,7 +12,8 @@ const UNBREAKABLE_BLOCKS = new Set([
 ]);
 
 function isAir(block: WorldBlock): boolean {
-  return block.name === 'air' || block.name.endsWith('_air') || block.boundingBox === 'empty' && !block.name.includes('water') && !block.name.includes('lava');
+  const name = block.name.split(':').at(-1) ?? block.name;
+  return name === 'air' || name.endsWith('_air') || block.boundingBox === 'empty' && !name.includes('water') && !name.includes('lava');
 }
 
 function isFluid(block: WorldBlock): boolean {
@@ -20,7 +21,8 @@ function isFluid(block: WorldBlock): boolean {
 }
 
 function isUnbreakable(block: WorldBlock): boolean {
-  return UNBREAKABLE_BLOCKS.has(block.name) || block.name.endsWith(':bedrock') || block.name.endsWith(':barrier');
+  const name = block.name.split(':').at(-1) ?? block.name;
+  return UNBREAKABLE_BLOCKS.has(name) || name.startsWith('end_portal') || name === 'bedrock' || name === 'barrier';
 }
 
 function normalizeName(name: string): string {
@@ -46,7 +48,7 @@ export function createHighwayPreview(
   const dominant = Math.abs(forwardX) >= Math.abs(forwardZ)
     ? { x: Math.sign(forwardX) || 1, z: 0 }
     : { x: 0, z: Math.sign(forwardZ) || 1 };
-  const right = { x: dominant.z, z: -dominant.x };
+  const right = { x: -dominant.z, z: dominant.x };
   const baseX = Math.floor(player.x);
   const baseY = Math.floor(player.y);
   const baseZ = Math.floor(player.z);
