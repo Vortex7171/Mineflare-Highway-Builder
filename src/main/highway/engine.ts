@@ -312,14 +312,15 @@ export class HighwayEngine {
     }
     const boxesBefore = this.countShulkers();
     let failure = '';
-    let accepted = false;
+    let acceptedAt = 0;
+    let acceptRetries = 0;
     this.set({ phase: 'restocking', message: 'Ordering ' + kit + ' kits from KitBot1.' });
     const onMessage = (raw: unknown) => {
       const message = String(raw ?? '').replace(/§[0-9a-fk-or]/gi, '');
       const lower = message.toLowerCase();
-      if (!accepted && lower.includes('kitbot1 wants to teleport to you')) {
-        accepted = true;
-        try { bot.chat('/tpy KitBot1'); } catch { failure = 'Could not accept KitBot1 teleport request.'; }
+      if (!acceptedAt && lower.includes('kitbot1 wants to teleport to you')) {
+        acceptedAt = Date.now();
+        try { bot.chat('/tpy KitBot1'); acceptRetries = 1; } catch { failure = 'Could not accept KitBot1 teleport request.'; }
       }
       if (lower.includes('insufficient tokens') || lower.includes('insufficient stock') ||
           lower.includes('unable to fulfill order') || (lower.includes('kit "') && lower.includes('not found')) ||
@@ -333,6 +334,10 @@ export class HighwayEngine {
       while (Date.now() < deadline) {
         this.assertRunning();
         if (failure) throw new Error('KitBot restock failed: ' + failure);
+        if (acceptedAt && acceptRetries < 3 && Date.now() - acceptedAt >= acceptRetries * 3_000) {
+          try { bot.chat('/tpy KitBot1'); acceptRetries += 1; }
+          catch { failure = 'Could not retry the KitBot teleport acceptance.'; }
+        }
         if (this.countShulkers() >= boxesBefore + amount) {
           if (this.currentSettings?.builder.kitbotCollectDelay) await sleep(2_000);
           if (this.countShulkers() < boxesBefore + amount) throw new Error('KitBot did not deliver all ordered shulker boxes.');
