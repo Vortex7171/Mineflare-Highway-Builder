@@ -1,0 +1,209 @@
+import { EventEmitter } from 'node:events';
+import mineflayer from '@wp2508/mineflayer';
+import type { AppSettings, DeviceCodeInfo, LogEntry, RuntimeSnapshot } from '../shared/types';
+
+type BotLike = {
+  on(event: string, listener: (...args: any[]) => void): BotLike;
+  chat(message: string): void;
+  quit(reason?: string): void;
+  end(reason?: string): void;
+  entity?: { position?: { x: number; y: number; z: number } };
+};
+
+export class BotSession extends EventEmitter {
+  private bot: BotLike | null = null;
+  private settings: AppSettings | null = null;
+  private serverPassword = '';
+  private loginAttempted = false;
+  private snapshot: RuntimeSnapshot = {
+    connection: 'disconnected',
+    serverAuth: 'not-checked',
+    username: '',
+    host: '',
+    position: null,
+    lastError: null,
+    updatedAt: Date.now(),
+  };
+
+  getSnapshot(): RuntimeSnapshot {
+    return { ...this.snapshot, position: this.snapshot.position ? { ...this.snapshot.position } : null };
+  }
+
+  private update(patch: Partial<RuntimeSnapshot>): void {
+    this.snapshot = { ...this.snapshot, ...patch, updatedAt: Date.now() };
+    this.emit('status', this.getSnapshot());
+  }
+
+  private log(level: LogEntry['level'], message: string): void {
+    this.emit('log', { at: Date.now(), level, message } satisfies LogEntry);
+  }
+
+  async connect(settings: AppSettings, password: string): Promise<RuntimeSnapshot> {
+    if (this.bot) throw new Error('A Minecraft connection is already active.');
+    if (!settings.host.trim()) throw new Error('Enter a server address first.');
+    if (!settings.username.trim()) throw new Error('Enter a Minecraft username or Microsoft email first.');
+
+    this.settings = settings;
+    this.serverPassword = password;
+    this.loginAttempted = false;
+    this.update({
+      connection: 'connecting',
+      serverAuth: 'not-checked',
+      username: settings.username,
+      host: settings.host,
+      position: null,
+      lastError: null,
+    });
+    this.log('info', `Connecting to ${settings.host}:${settings.port} (${settings.version}).`);
+
+    try {
+      const options: Record<string, unknown> = {
+        host: settings.host,
+        port: settings.port,
+        username: settings.username,
+        version: settings.version,
+        auth: settings.authMode === 'microsoft' ? 'microsoft' : 'offline',
+        hideErrors: true,
+      };
+      if (settings.authMode === 'microsoft') {
+        options.profilesFolder = this.microsoftProfileFolder();
+        options.onMsaCode = (data: any) => {
+          const info: DeviceCodeInfo = {
+            userCode: String(data?.user_code ?? data?.userCode ?? ''),
+            verificationUri: String(data?.verification_uri ?? data?.verificationUri ?? 'https://www.microsoft.com/link'),
+            expiresInSeconds: Number.isFinite(data?.expires_in) ? Number(data.expires_in) : undefined,
+          };
+          this.emit('device-code', info);
+          this.log('info', 'Microsoft sign-in code created. Complete it in your browser.');
+        };
+      }
+
+      this.bot = mineflayer.createBot(options as any) as unknown as BotLike;
+      this.attachEvents(this.bot);
+      return this.getSnapshot();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to start the Minecraft client.';
+      this.update({ connection: 'error', lastError: this.redact(message) });
+      this.log('error', this.redact(message));
+      this.serverPassword = '';
+      this.bot = null;
+      throw new Error(this.redact(message));
+    }
+  }
+
+  private microsoftProfileFolder(): string {
+    // Mineflayer's Microsoft token cache stays in Electron userData, never in the renderer or repository.
+    const { app } = require('electron') as typeof import('electron');
+    const { mkdirSync } = require('node:fs');
+    const { join } = require('node:path');
+    const path = join(app.getPath('userData'), 'minecraft-auth');
+    mkdirSync(path, { recursive: true, mode: 0o700 });
+    return path;
+  }
+
+  private attachEvents(bot: BotLike): void {
+    bot.on('login', () => {
+      this.update({ connection: 'connected', serverAuth: 'waiting-for-prompt' });
+      this.log('info', 'Minecraft protocol login completed. Waiting for the server world/authentication prompt.');
+    });
+
+    bot.on('spawn', () => {
+      const p = bot.entity?.position;
+      this.update({
+        connection: 'connected',
+        position: p ? { x: p.x, y: p.y, z: p.z } : null,
+      });
+      this.log('info', 'Player entity spawned. Builder remains stopped until the highway engine is enabled.');
+    });
+
+    bot.on('move', () => {
+      const p = bot.entity?.position;
+      if (p) this.update({ position: { x: p.x, y: p.y, z: p.z } });
+    });
+
+    bot.on('messagestr', (raw: string) => this.handleServerMessage(String(raw ?? '')));
+    bot.on('message', (raw: any) => {
+      if (raw && typeof raw.toString === 'function') this.handleServerMessage(raw.toString());
+    });
+
+    bot.on('kicked', (reason: unknown) => {
+      const message = this.redact(this.safeReason(reason));
+      this.update({ connection: 'error', lastError: `Server kicked the client: ${message}` });
+      this.log('warn', `Server kicked the client: ${message}`);
+    });
+
+    bot.on('error', (error: unknown) => {
+      const message = this.redact(this.safeReason(error));
+      this.update({ connection: 'error', lastError: message });
+      this.log('error', message);
+    });
+
+    bot.on('end', () => {
+      this.update({ connection: 'disconnected', position: null });
+      this.log('warn', 'Minecraft connection ended.');
+      this.bot = null;
+      this.serverPassword = '';
+      this.loginAttempted = false;
+    });
+  }
+
+  private handleServerMessage(raw: string): void {
+    const text = raw.replace(/§[0-9a-fk-or]/gi, '').replace(/\s+/g, ' ').trim();
+    const lower = text.toLowerCase();
+    const loginPrompt = lower.includes('/login') && (lower.includes('<password>') || lower.includes('password') || lower.includes('to continue'));
+    if (loginPrompt && this.snapshot.serverAuth !== 'confirmed') {
+      if (!this.settings?.autoServerLogin) {
+        this.update({ serverAuth: 'prompt-detected' });
+        this.log('info', 'Server requested /login. Automatic server login is switched off.');
+        return;
+      }
+      if (!this.serverPassword) {
+        this.update({ serverAuth: 'password-required' });
+        this.log('warn', 'Server requested /login, but no server password is saved in this app.');
+        return;
+      }
+      if (!this.loginAttempted && this.bot) {
+        this.loginAttempted = true;
+        try {
+          this.bot.chat(`/login ${this.serverPassword}`);
+          this.update({ serverAuth: 'submitted' });
+          this.log('info', 'Sent the configured server login command after the server prompt. The password was not logged.');
+        } catch {
+          this.update({ serverAuth: 'password-required' });
+          this.log('error', 'Could not send the server login command.');
+        }
+      }
+      return;
+    }
+
+    if (/(successfully logged in|logged in successfully|you are now logged in|authentication successful|already logged in)/i.test(lower)) {
+      this.update({ serverAuth: 'confirmed' });
+      this.log('info', 'Server authentication appears to be confirmed.');
+    }
+  }
+
+  private safeReason(value: unknown): string {
+    if (typeof value === 'string') return value.slice(0, 220);
+    if (value instanceof Error) return value.message.slice(0, 220);
+    try { return JSON.stringify(value).slice(0, 220); } catch { return 'Unknown connection error.'; }
+  }
+
+  private redact(value: string): string {
+    return this.serverPassword ? value.split(this.serverPassword).join('[redacted]') : value;
+  }
+
+  disconnect(): RuntimeSnapshot {
+    const current = this.bot;
+    this.bot = null;
+    this.serverPassword = '';
+    this.loginAttempted = false;
+    if (current) {
+      try { current.quit('Disconnected from Mineflare'); } catch {
+        try { current.end('Disconnected from Mineflare'); } catch { /* already closed */ }
+      }
+    }
+    this.update({ connection: 'disconnected', serverAuth: 'not-checked', position: null, lastError: null });
+    this.log('info', 'Disconnected.');
+    return this.getSnapshot();
+  }
+}
