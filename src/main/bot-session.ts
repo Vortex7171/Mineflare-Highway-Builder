@@ -112,9 +112,9 @@ export class BotSession extends EventEmitter {
     );
   }
 
-  async startBuilder(): Promise<BuilderProgress> {
+  async startBuilder(settings?: AppSettings): Promise<BuilderProgress> {
     if (!this.bot || this.snapshot.connection !== 'connected') throw new Error('Connect the bot and wait for spawn before starting the builder.');
-    if (!this.settings) throw new Error('Builder settings are unavailable.');
+    if (settings) this.settings = settings;\n    if (!this.settings) throw new Error('Builder settings are unavailable.');
     if (['prompt-detected', 'password-required', 'submitted'].includes(this.snapshot.serverAuth)) {
       throw new Error('Complete the server /login authentication before starting the builder.');
     }
