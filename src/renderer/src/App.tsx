@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { AppSettings, DeviceCodeInfo, LogEntry, PublicSettings, RuntimeSnapshot } from '../../shared/types';
+import type { AppSettings, DeviceCodeInfo, LogEntry, PreviewReport, PublicSettings, RuntimeSnapshot } from '../../shared/types';
 
 const initialSettings: AppSettings = {
   host: '',
@@ -41,6 +41,7 @@ export default function App() {
   const [serverPassword, setServerPassword] = useState('');
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [deviceCode, setDeviceCode] = useState<DeviceCodeInfo | null>(null);
+  const [preview, setPreview] = useState<PreviewReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
@@ -98,6 +99,17 @@ export default function App() {
       await window.mineflare.connect();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not connect to the server.'); }
     finally { setBusy(false); }
+  }
+
+  async function scanPreview() {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      const result = await window.mineflare.previewSection(settings);
+      setPreview(result);
+      setNotice(`Read-only scan complete: ${result.cells.length} blocks checked. No blocks were changed.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not scan the next highway section.');
+    } finally { setBusy(false); }
   }
 
   async function disconnect() {
@@ -212,6 +224,29 @@ export default function App() {
           <div className="builder-page">
             <section className="panel builder-banner"><div><div className="eyebrow accent">BUILDER ENGINE · MILESTONE 02</div><h2>Highway automation is being ported</h2><p>The configuration model is ready, but the movement and block-interaction engine is not enabled. This prevents an untested bot from changing the world.</p></div><span className="tag tag-amber">PREVIEW ONLY</span></section>
             <section className="panel settings-panel"><div className="panel-heading"><div><div className="eyebrow">CURRENT PROFILE</div><h2>Highway profile</h2></div><span className="tag tag-muted">SAVED LOCALLY</span></div>
+              <div className="preview-toolbar">
+                <div><strong>Live world preview</strong><small>Scan the next six blocks in front of the connected player.</small></div>
+                <button className="secondary-button" disabled={!connected || busy} onClick={scanPreview}>{busy ? 'Scanning…' : 'Scan section ↗'}</button>
+              </div>
+              {preview && <div className="preview-output">
+                <div className="preview-summary">
+                  <div><strong>{preview.counts.dig}</strong><small>To dig</small></div>
+                  <div><strong>{preview.counts.place}</strong><small>To place</small></div>
+                  <div><strong>{preview.counts.replace}</strong><small>To replace</small></div>
+                  <div><strong>{preview.counts.blocked}</strong><small>Blocked</small></div>
+                  <div><strong>{preview.counts.unknown}</strong><small>Unloaded</small></div>
+                </div>
+                <div className="preview-list">
+                  {preview.cells.filter((cell) => cell.action !== 'keep').slice(0, 12).map((cell, index) => <div className="preview-item" key={`${cell.x}-${cell.y}-${cell.z}-${index}`}>
+                    <span className={`preview-action ${cell.action}`}>{cell.action}</span>
+                    <span className="preview-block">{cell.currentBlock}</span>
+                    <span className="preview-coords">{cell.x} {cell.y} {cell.z}</span>
+                    {cell.plannedBlock && <span className="preview-target">→ {cell.plannedBlock}</span>}
+                  </div>)}
+                  {preview.cells.every((cell) => cell.action === 'keep') && <div className="empty-log">This scanned section has no planned block changes.</div>}
+                </div>
+                <div className="preview-footnote">Read-only inspection · {preview.width} wide · {preview.height} high · {preview.length} blocks ahead · {new Date(preview.scannedAt).toLocaleTimeString()}</div>
+              </div>}
               <div className="field-grid">
                 <label className="field"><span>Mode</span><select value={settings.builder.mode} onChange={(e) => updateBuilder('mode', e.target.value as 'dig' | 'pave')}><option value="dig">Digging</option><option value="pave">Paving</option></select></label>
                 <label className="field"><span>Width</span><input type="number" min="1" max="7" value={settings.builder.width} onChange={(e) => updateBuilder('width', Number(e.target.value))} /></label>
