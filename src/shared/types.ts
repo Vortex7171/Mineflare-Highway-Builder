@@ -94,7 +94,7 @@ export interface MineflareApi {
   saveSettings(settings: AppSettings, serverPassword?: string): Promise<PublicSettings>;
   clearServerPassword(): Promise<PublicSettings>;
   connect(): Promise<RuntimeSnapshot>;
-  previewSection(): Promise<PreviewReport>;
+  previewSection(settings?: AppSettings): Promise<PreviewReport>;
   disconnect(): Promise<RuntimeSnapshot>;
   openExternal(url: string): Promise<void>;
   onStatus(callback: (snapshot: RuntimeSnapshot) => void): () => void;
