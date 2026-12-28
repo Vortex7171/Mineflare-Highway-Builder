@@ -19,7 +19,6 @@ type Bot = {
   waitForTicks?(ticks: number): Promise<void>;
   openContainer?(block: Block): Promise<any>;
   heldItem?: Item | null;
-  inventory?: { items(): Item[]; slots?: Array<Item | null> };
 };
 
 export interface BuilderProgress {
