@@ -21,6 +21,10 @@ export class BotSession extends EventEmitter {
   private serverPassword = '';
   private loginAttempted = false;
   private lastPositionUpdateAt = 0;
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private reconnectAttempts = 0;
+  private intentionalDisconnect = false;
+  private static readonly MAX_RECONNECT_ATTEMPTS = 5;
   private snapshot: RuntimeSnapshot = {
     connection: 'disconnected', serverAuth: 'not-checked', username: '', host: '',
     position: null, lastError: null, updatedAt: Date.now(),
@@ -45,8 +49,10 @@ export class BotSession extends EventEmitter {
     if (!settings.username.trim()) throw new Error('Enter a Minecraft username or Microsoft email first.');
     if (!Number.isInteger(settings.port) || settings.port < 1 || settings.port > 65535) throw new Error('Server port must be between 1 and 65535.');
 
+    this.cancelReconnect();
+    this.intentionalDisconnect = false;
     this.settings = settings;
-    this.serverPassword = password;
+    if (password) this.serverPassword = password;
     this.loginAttempted = false;
     this.lastPositionUpdateAt = 0;
     this.update({ connection: 'connecting', serverAuth: 'not-checked', username: settings.username, host: settings.host, position: null, lastError: null });
@@ -77,7 +83,6 @@ export class BotSession extends EventEmitter {
       const message = error instanceof Error ? error.message : 'Unable to start the Minecraft client.';
       this.update({ connection: 'error', lastError: this.redact(message) });
       this.log('error', this.redact(message));
-      this.serverPassword = '';
       this.bot = null;
       throw new Error(this.redact(message));
     }
@@ -114,6 +119,7 @@ export class BotSession extends EventEmitter {
     });
     bot.on('spawn', () => {
       const p = bot.entity?.position;
+      this.reconnectAttempts = 0;
       this.update({ connection: 'connected', position: p ? { x: p.x, y: p.y, z: p.z } : null });
       this.log('info', 'Player entity spawned. Builder remains stopped until the highway engine is enabled.');
     });
@@ -139,8 +145,12 @@ export class BotSession extends EventEmitter {
       this.update({ connection: 'disconnected', position: null });
       this.log('warn', 'Minecraft connection ended.');
       this.bot = null;
-      this.serverPassword = '';
       this.loginAttempted = false;
+      if (!this.intentionalDisconnect && this.settings?.builder.reconnectOnDisconnect) {
+        this.scheduleReconnect();
+      } else {
+        this.serverPassword = '';
+      }
     });
   }
 
@@ -188,11 +198,44 @@ export class BotSession extends EventEmitter {
     return this.serverPassword ? value.split(this.serverPassword).join('[redacted]') : value;
   }
 
+  private cancelReconnect(): void {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+  }
+
+  private scheduleReconnect(): void {
+    if (this.reconnectTimer || this.intentionalDisconnect || !this.settings) return;
+    if (this.reconnectAttempts >= BotSession.MAX_RECONNECT_ATTEMPTS) {
+      this.serverPassword = '';
+      this.update({ connection: 'error', lastError: 'Reconnect limit reached. Check the server and reconnect manually.' });
+      this.log('error', 'Automatic reconnect stopped after five attempts.');
+      return;
+    }
+    this.reconnectAttempts += 1;
+    const delayMs = Math.min(30_000, 2_000 * (2 ** (this.reconnectAttempts - 1)));
+    const attempt = this.reconnectAttempts;
+    this.update({ connection: 'connecting', position: null, lastError: null });
+    this.log('warn', `Connection lost. Reconnecting in ${Math.round(delayMs / 1000)}s (attempt ${attempt}/${BotSession.MAX_RECONNECT_ATTEMPTS}).`);
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      const settings = this.settings;
+      if (!settings || this.intentionalDisconnect || this.bot) return;
+      void this.connect(settings, this.serverPassword).catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : 'Reconnect failed.';
+        this.log('warn', `Reconnect attempt ${attempt} failed: ${this.redact(message)}`);
+        this.scheduleReconnect();
+      });
+    }, delayMs);
+  }
+
   disconnect(): RuntimeSnapshot {
+    this.intentionalDisconnect = true;
+    this.cancelReconnect();
     const current = this.bot;
     this.bot = null;
     this.serverPassword = '';
     this.loginAttempted = false;
+    this.reconnectAttempts = 0;
     if (current) {
       try { current.quit('Disconnected from Mineflare'); } catch {
         try { current.end('Disconnected from Mineflare'); } catch { /* already closed */ }
