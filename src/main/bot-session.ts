@@ -267,20 +267,21 @@ export class BotSession extends EventEmitter {
     }
     if (this.joinStage === 'cracked-login' && this.snapshot.serverAuth !== 'confirmed') return;
     if (dimension.includes('the_end') && isAdventure) {
-      if (this.crackedPromptSeen) {
-        if (this.joinStage !== 'cracked-lobby') {
-          this.joinStage = 'cracked-lobby';
-          this.log('info', 'Cracked lobby detected. Waiting five seconds before searching for its portal.');
-          this.schedulePortalNavigation(bot, 5_000);
-        }
-      } else if (this.joinStage !== 'transfer') {
+      if (this.joinStage === 'cracked-login' && this.crackedPromptSeen) {
+        this.joinStage = 'cracked-lobby';
+        this.log('info', 'Cracked lobby detected. Waiting five seconds before searching for its portal.');
+        this.schedulePortalNavigation(bot, 5_000);
+      } else if (this.joinStage === 'main-lobby') {
+        this.joinStage = 'transfer';
+        this.log('info', 'Second portal reached. Waiting for the main-server transfer.');
+      } else if (this.joinStage === 'waiting' && !this.crackedPromptSeen) {
         this.joinStage = 'transfer';
         this.log('info', 'Transfer lobby detected. Waiting for the next server transition.');
       }
       return;
     }
     if (dimension.includes('overworld') && isAdventure) {
-      if (this.joinStage !== 'main-lobby') {
+      if (this.joinStage === 'cracked-lobby' || this.joinStage === 'transfer' || this.joinStage === 'waiting') {
         this.joinStage = 'main-lobby';
         this.log('info', 'Main lobby detected. Waiting five seconds before searching for the next portal.');
         this.schedulePortalNavigation(bot, 5_000);
