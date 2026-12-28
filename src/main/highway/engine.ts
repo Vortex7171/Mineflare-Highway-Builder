@@ -1,7 +1,7 @@
 import type { AppSettings, PreviewCell, PreviewReport } from '../../shared/types';
 
 type Vec3 = { x: number; y: number; z: number };
-type Item = { name: string; count: number; type?: number; slot?: number };
+type Item = { name: string; count: number; type?: number; slot?: number; metadata?: number; enchants?: Array<{ name: string; lvl?: number }>; nbt?: unknown };
 type Block = { name: string; boundingBox?: string; position: Vec3; diggable?: boolean; hardness?: number };
 
 type Bot = {
@@ -17,6 +17,9 @@ type Bot = {
   chat(message: string): void;
   removeListener?(event: string, listener: (...args: any[]) => void): void;
   waitForTicks?(ticks: number): Promise<void>;
+  openContainer?(block: Block): Promise<any>;
+  heldItem?: Item | null;
+  inventory?: { items(): Item[]; slots?: Array<Item | null> };
 };
 
 export interface BuilderProgress {
@@ -141,50 +144,13 @@ export class HighwayEngine {
     await bot.consume();
   }
 
-  private async requestKitbotPickaxe(settings: AppSettings): Promise<void> {
-    const bot = this.bot!;
-    const before = bot.inventory!.items().filter(item => PICKAXES.some(name => shortName(item.name).includes(name)))
-      .reduce((sum, item) => sum + item.count, 0);
-    this.set({ phase: 'restocking', message: 'Requesting a pickaxe kit from KitBot1.' });
-    const onMessage = (raw: unknown) => {
-      const message = String(raw ?? '').replace(/§[0-9a-fk-or]/gi, '').toLowerCase();
-      if (message.includes('kitbot1 wants to teleport to you')) {
-        try { bot.chat('/tpy KitBot1'); } catch { /* delivery timeout below reports the failure */ }
-      }
-    };
-    bot.on('messagestr', onMessage);
-    try {
-      const amount = Math.max(1, Math.min(10, Math.floor(settings.builder.pickaxeRestockAmount || 1)));
-      bot.chat(`/msg KitBot1 $kit pickaxe ${amount}`);
-      const deadline = Date.now() + 120_000;
-      while (Date.now() < deadline) {
-        this.assertRunning();
-        await sleep(1_000);
-        const after = bot.inventory!.items().filter(item => PICKAXES.some(name => shortName(item.name).includes(name)))
-          .reduce((sum, item) => sum + item.count, 0);
-        if (after > before) {
-          this.set({ phase: 'digging', message: 'KitBot pickaxe delivery verified in inventory.' });
-          return;
-        }
-      }
-      throw new Error('KitBot pickaxe delivery was not verified within two minutes. Builder paused.');
-    } finally {
-      bot.removeListener?.('messagestr', onMessage);
-    }
-  }
-
   private async digCell(cell: PreviewCell): Promise<void> {
     const bot = this.bot!;
     const block = bot.blockAt({ x: cell.x, y: cell.y, z: cell.z });
     if (!block) throw new Error('A target block became unavailable; builder paused.');
     if (isAir(block)) return;
     if (isUnsafe(block)) throw new Error(`Refusing to dig protected or unsafe block ${block.name}.`);
-    let pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
-    if (!pickaxe && this.currentSettings?.builder.kitbotRestock && this.currentSettings.builder.kitbotPickaxeRestock) {
-      await this.requestKitbotPickaxe(this.currentSettings);
-      pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
-    }
-    if (!pickaxe) throw new Error('No pickaxe available. KitBot restock was disabled, unavailable, or did not deliver a pickaxe.');
+    const pickaxe = await this.getPickaxe();
     if (bot.canDigBlock && !bot.canDigBlock(block)) throw new Error(`The bot cannot safely dig ${block.name}.`);
     await bot.equip(pickaxe, 'hand');
     await bot.dig(block);
@@ -201,12 +167,7 @@ export class HighwayEngine {
     if (!current) throw new Error('A paving target became unavailable; builder paused.');
     if (!isAir(current) && cell.action === 'replace') {
       if (isUnsafe(current)) throw new Error(`Refusing to replace protected or unsafe block ${current.name}.`);
-      let pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
-      if (!pickaxe && settings.builder.kitbotRestock && settings.builder.kitbotPickaxeRestock) {
-        await this.requestKitbotPickaxe(settings);
-        pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
-      }
-      if (!pickaxe) throw new Error('No pickaxe available to replace the floor.');
+      const pickaxe = await this.getPickaxe();
       await bot.equip(pickaxe, 'hand');
       await bot.dig(current);
       await sleep(120);
@@ -214,8 +175,7 @@ export class HighwayEngine {
     }
     if (!isAir(current)) return;
     const wanted = normalized(cell.plannedBlock ?? settings.builder.pavingMaterials.find(Boolean) ?? 'netherrack');
-    const material = bot.inventory!.items().find(item => normalized(item.name) === wanted && item.count > 0);
-    if (!material) throw new Error(`Out of ${shortName(wanted)}. Restock paving blocks before continuing.`);
+    const material = await this.ensurePavingMaterial(wanted);
     let reference: Block | null = null;
     let face: Vec3 | null = null;
     for (const offset of FACES) {
