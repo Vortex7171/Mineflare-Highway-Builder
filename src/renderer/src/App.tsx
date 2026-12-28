@@ -17,7 +17,7 @@ const initialSettings: AppSettings = {
     doubleMine: false, fastBreak: false, speedmine: false,
     blocksPerTick: 9, placeRange: 5.4, packetPlacement: false,
     diggingMaterials: ['minecraft:netherrack', 'minecraft:basalt', 'minecraft:blackstone', 'minecraft:soul_soil'],
-    pavingMaterials: ['minecraft:netherrack', 'minecraft:basalt', 'minecraft:blackstone', 'minecraft:soul_soil'],
+    pavingMaterials: ['minecraft:obsidian'],
     foodRestock: true, foodManagement: 'auto-eat', saveFood: 16,
     keepTrashBlockStacks: 1, ejectUselessShulkers: true, searchShulkers: true,
     searchEnderChest: false, mineEnderChests: true, saveEnderChests: 4,
@@ -28,7 +28,7 @@ const initialSettings: AppSettings = {
     kitbotRestock: true, kitbotEChestRestock: true, kitbotPickaxeRestock: true,
     kitbotFoodRestock: false, kitbotCollectDelay: true, kitbotPauseRestockNearby: true,
     kitbotUpdateIntervalMinutes: 60, autoUpdates: false, updateOnFinish: false,
-    enderChestRestockAmount: 1, pickaxeRestockAmount: 3, restockSourceOrder: 'kitbot-first',
+    enderChestRestockAmount: 4, pickaxeRestockAmount: 4, restockSourceOrder: 'kitbot-first',
     reconnectOnDisconnect: true, resumeAfterReconnect: true, disconnectOnFinish: false,
     statisticsEnabled: true, statisticsIntervalMinutes: 60,
   },
@@ -318,6 +318,7 @@ export default function App() {
               <div className="field-grid">
                 <label className="field"><span>Food reserve threshold</span><input type="number" min="1" max="32" value={settings.builder.saveFood} onChange={(e) => updateBuilder('saveFood', Number(e.target.value))} /></label>
                 <label className="field"><span>Keep spare block stacks</span><input type="number" min="1" max="10" value={settings.builder.keepTrashBlockStacks} onChange={(e) => updateBuilder('keepTrashBlockStacks', Number(e.target.value))} /></label>
+                <label className="field"><span>Paving block(s), comma-separated</span><input type="text" value={settings.builder.pavingMaterials.join(', ')} onChange={(e) => updateBuilder('pavingMaterials', e.target.value.split(',').map(value => value.trim()).filter(Boolean))} placeholder="minecraft:obsidian" /></label>
                 <label className="field"><span>Ender chest reserve</span><input type="number" min="0" max="64" value={settings.builder.saveEnderChests} onChange={(e) => updateBuilder('saveEnderChests', Number(e.target.value))} /></label>
                 <label className="field"><span>Minimum empty slots</span><input type="number" min="0" max="9" value={settings.builder.minimumEmptySlots} onChange={(e) => updateBuilder('minimumEmptySlots', Number(e.target.value))} /></label>
                 <label className="field"><span>Food management</span><select value={settings.builder.foodManagement} onChange={(e) => updateBuilder('foodManagement', e.target.value as 'none' | 'auto-eat')}><option value="none">Off</option><option value="auto-eat">Auto eat</option></select></label>
@@ -333,6 +334,8 @@ export default function App() {
               </div>
               <div className="section-heading"><div className="eyebrow">KITBOT & SESSION</div><h3>Restock and updates</h3></div>
               <div className="field-grid">
+                <label className="field"><span>Ender-chest kits per restock</span><input type="number" min="1" max="10" value={settings.builder.enderChestRestockAmount} onChange={(e) => updateBuilder('enderChestRestockAmount', Number(e.target.value))} /></label>
+                <label className="field"><span>Pickaxe kits per restock</span><input type="number" min="1" max="10" value={settings.builder.pickaxeRestockAmount} onChange={(e) => updateBuilder('pickaxeRestockAmount', Number(e.target.value))} /></label>
                 <label className="field"><span>Restock source order</span><select value={settings.builder.restockSourceOrder} onChange={(e) => updateBuilder('restockSourceOrder', e.target.value as 'kitbot-first' | 'ender-chest-first')}><option value="kitbot-first">KitBot first</option><option value="ender-chest-first">Ender chest first</option></select></label>
                 <label className="field"><span>KitBot update interval (minutes)</span><input type="number" min="30" max="60" value={settings.builder.kitbotUpdateIntervalMinutes} onChange={(e) => updateBuilder('kitbotUpdateIntervalMinutes', Number(e.target.value))} /></label>
                 <label className="field"><span>Statistics interval (minutes)</span><input type="number" min="1" max="1440" value={settings.builder.statisticsIntervalMinutes} onChange={(e) => updateBuilder('statisticsIntervalMinutes', Number(e.target.value))} /></label>
