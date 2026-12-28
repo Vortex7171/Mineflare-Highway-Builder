@@ -3,8 +3,8 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import mineflayer from '@wp2508/mineflayer';
-import type { AppSettings, DeviceCodeInfo, LogEntry, PreviewReport, RuntimeSnapshot } from '../shared/types';
-import { createHighwayPreview } from './highway/preview';
+import type { AppSettings, BuilderProgress, DeviceCodeInfo, LogEntry, PreviewReport, RuntimeSnapshot } from '../shared/types';
+import { createHighwayPreview } from './highway/preview';\nimport { HighwayEngine } from './highway/engine';
 
 type BotLike = {
   on(event: string, listener: (...args: any[]) => void): BotLike;
@@ -110,6 +110,21 @@ export class BotSession extends EventEmitter {
       (x, y, z) => bot.blockAt?.({ x, y, z }) ?? null,
       6,
     );
+  }
+
+  async startBuilder(): Promise<BuilderProgress> {
+    if (!this.bot || this.snapshot.connection !== 'connected') throw new Error('Connect the bot and wait for spawn before starting the builder.');
+    if (!this.settings) throw new Error('Builder settings are unavailable.');
+    if (['prompt-detected', 'password-required', 'submitted'].includes(this.snapshot.serverAuth)) {
+      throw new Error('Complete the server /login authentication before starting the builder.');
+    }
+    if (this.settings.builder.dryRun) throw new Error('Dry-run is enabled. Turn it off in the builder settings to allow block changes.');
+    const preview = this.previewSection(this.settings);
+    return this.builder.start(this.bot as any, this.settings, preview);
+  }
+
+  stopBuilder(): BuilderProgress {
+    return this.builder.stop('Stopped by user.');
   }
 
   private attachEvents(bot: BotLike): void {
