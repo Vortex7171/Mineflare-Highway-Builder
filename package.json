@@ -1,0 +1,31 @@
+{
+  "name": "mineflare-highway-builder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Headless Minecraft highway builder with an Electron control panel",
+  "main": "out/main/index.js",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "preview": "electron-vite preview",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@wp2508/mineflayer": "4.42.11",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "electron": "45.8.2",
+    "electron-vite": "6.0.0",
+    "typescript": "^5.9.0",
+    "vite": "^7.2.0"
+  }
+}
