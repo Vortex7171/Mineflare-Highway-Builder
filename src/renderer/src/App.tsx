@@ -24,6 +24,7 @@ const initialSettings: AppSettings = {
     manageHotbar: true, minimumEmptySlots: 1,
     protectedItems: ['minecraft:ender_chest', 'minecraft:obsidian', 'minecraft:netherite_pickaxe', 'minecraft:enchanted_golden_apple'],
     shulkerPickupRecovery: true, shulkerPickupTimeoutSeconds: 30,
+    foodItems: ['minecraft:enchanted_golden_apple'],
     kitbotRestock: true, kitbotEChestRestock: true, kitbotPickaxeRestock: true,
     kitbotFoodRestock: false, kitbotCollectDelay: true, kitbotPauseRestockNearby: true,
     kitbotUpdateIntervalMinutes: 60, autoUpdates: false, updateOnFinish: false,
