@@ -31,6 +31,7 @@ export class BotSession extends EventEmitter {
   private serverPassword = '';
   private loginAttempted = false;
   private joinPayloadSent = false;
+  private crackedPromptSeen = false;
   private joinFlowStarted = false;
   private joinFlowTimer: ReturnType<typeof setTimeout> | null = null;
   private joinStage: 'waiting' | 'cracked-login' | 'cracked-lobby' | 'main-lobby' | 'transfer' | 'ready' = 'waiting';
@@ -71,6 +72,7 @@ export class BotSession extends EventEmitter {
     if (password) this.serverPassword = password;
     this.loginAttempted = false;
     this.joinPayloadSent = false;
+    this.crackedPromptSeen = false;
     this.joinFlowStarted = false;
     this.joinStage = 'waiting';
     this.portalAttempts = 0;
@@ -265,10 +267,15 @@ export class BotSession extends EventEmitter {
     }
     if (this.joinStage === 'cracked-login' && this.snapshot.serverAuth !== 'confirmed') return;
     if (dimension.includes('the_end') && isAdventure) {
-      if (this.joinStage !== 'cracked-lobby') {
-        this.joinStage = 'cracked-lobby';
-        this.log('info', 'Cracked lobby detected. Waiting five seconds before searching for its portal.');
-        this.schedulePortalNavigation(bot, 5_000);
+      if (this.crackedPromptSeen) {
+        if (this.joinStage !== 'cracked-lobby') {
+          this.joinStage = 'cracked-lobby';
+          this.log('info', 'Cracked lobby detected. Waiting five seconds before searching for its portal.');
+          this.schedulePortalNavigation(bot, 5_000);
+        }
+      } else if (this.joinStage !== 'transfer') {
+        this.joinStage = 'transfer';
+        this.log('info', 'Transfer lobby detected. Waiting for the next server transition.');
       }
       return;
     }
@@ -345,6 +352,7 @@ export class BotSession extends EventEmitter {
     const lower = text.toLowerCase();
     const loginPrompt = lower.includes('/login') && (lower.includes('<password>') || lower.includes('password') || lower.includes('to continue'));
     if (loginPrompt && this.snapshot.serverAuth !== 'confirmed') {
+      this.crackedPromptSeen = true;
       if (!this.settings?.autoServerLogin) {
         this.update({ serverAuth: 'prompt-detected' });
         this.log('info', 'Server requested /login. Automatic server login is switched off.');
