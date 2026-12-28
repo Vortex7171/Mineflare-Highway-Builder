@@ -16,7 +16,9 @@
   "dependencies": {
     "@wp2508/mineflayer": "4.42.11",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "mineflayer-pathfinder": "^2.4.5",
+    "vec3": "^0.1.10"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
