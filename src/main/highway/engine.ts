@@ -1,5 +1,4 @@
 import type { AppSettings, PreviewCell, PreviewReport } from '../../shared/types';
-import { createHighwayPreview } from './preview';
 
 type Vec3 = { x: number; y: number; z: number };
 type Item = { name: string; count: number; type?: number; slot?: number };
@@ -46,9 +45,6 @@ function isUnsafe(block: Block): boolean {
   const name = shortName(block.name);
   return ['bedrock', 'barrier', 'end_portal', 'end_portal_frame', 'nether_portal'].includes(name)
     || name.includes('water') || name.includes('lava') || block.diggable === false;
-}
-function samePosition(a: Vec3, b: Vec3): boolean {
-  return Math.floor(a.x) === Math.floor(b.x) && Math.floor(a.y) === Math.floor(b.y) && Math.floor(a.z) === Math.floor(b.z);
 }
 
 export class HighwayEngine {
@@ -204,7 +200,11 @@ export class HighwayEngine {
     if (!current) throw new Error('A paving target became unavailable; builder paused.');
     if (!isAir(current) && cell.action === 'replace') {
       if (isUnsafe(current)) throw new Error(`Refusing to replace protected or unsafe block ${current.name}.`);
-      const pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
+      let pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
+      if (!pickaxe && settings.builder.kitbotRestock && settings.builder.kitbotPickaxeRestock) {
+        await this.requestKitbotPickaxe(settings);
+        pickaxe = bot.inventory!.items().find(item => PICKAXES.some(name => shortName(item.name).includes(name)));
+      }
       if (!pickaxe) throw new Error('No pickaxe available to replace the floor.');
       await bot.equip(pickaxe, 'hand');
       await bot.dig(current);
