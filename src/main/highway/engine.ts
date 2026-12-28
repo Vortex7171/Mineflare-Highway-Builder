@@ -222,6 +222,7 @@ export class HighwayEngine {
         throw new Error('Shulker placement was not confirmed; restock paused.');
       }
       let container: any = null;
+      let transferError: unknown = null;
       try {
         container = await bot.openContainer(placed);
         const contents: Item[] = container.items();
@@ -230,8 +231,13 @@ export class HighwayEngine {
           if (!this.canWithdrawWithoutLosingShulker(item)) continue;
           await container.withdraw(item.type, item.metadata ?? null, item.count);
         }
+      } catch (error) {
+        transferError = error;
       } finally {
-        if (container) await container.close();
+        if (container) {
+          try { await container.close(); }
+          catch (error) { transferError ??= error; }
+        }
       }
       await sleep(150);
       const shulkerBlock = bot.blockAt(spot.target);
@@ -244,6 +250,7 @@ export class HighwayEngine {
         throw new Error('The opened shulker box was not recovered. Check the ground before continuing.');
       }
       if (oldHeld) await bot.equip(oldHeld, 'hand').catch(() => undefined);
+      if (transferError) throw new Error('Shulker was recovered, but reading its contents failed: ' + String(transferError));
     }
     return Math.max(0, this.countItems(wantedNames) - before);
   }
