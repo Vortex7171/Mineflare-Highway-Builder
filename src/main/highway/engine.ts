@@ -198,7 +198,7 @@ export class HighwayEngine {
     const mergeRoom = matching ? stackSize - matching.count : 0;
     if (item.count <= mergeRoom) return true;
     const minimum = Math.max(1, this.currentSettings?.builder.minimumEmptySlots ?? 0);
-    return this.freeInventorySlots() > minimum;
+    return this.freeInventorySlots() > minimum + 1;
   }
 
   private async collectFromShulkers(wantedNames: string[]): Promise<number> {
@@ -234,7 +234,8 @@ export class HighwayEngine {
       const shulkerBlock = bot.blockAt(spot.target);
       if (!shulkerBlock || isAir(shulkerBlock)) throw new Error('The temporary shulker disappeared before recovery.');
       await bot.dig(shulkerBlock);
-      const deadline = Date.now() + 7_000;
+      const pickupTimeout = Math.max(5, Math.min(120, this.currentSettings?.builder.shulkerPickupTimeoutSeconds ?? 30));
+      const deadline = Date.now() + pickupTimeout * 1_000;
       while (Date.now() < deadline && this.countShulkers() < boxesBeforePlacement) await sleep(150);
       if (this.countShulkers() < boxesBeforePlacement) {
         throw new Error('The opened shulker box was not recovered. Check the ground before continuing.');
