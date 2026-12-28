@@ -2,9 +2,20 @@
 
 A headless Minecraft Java client with a desktop control panel, designed to bring highway-paving and highway-digging workflows into a standalone application.
 
-## Current milestone
+## Current capabilities
 
-This first milestone establishes the desktop shell, local settings, secure server-password storage, and a headless Minecraft connection. It does **not** yet run the highway-building loop. The build controls stay in preview mode until movement, world inspection, inventory handling, and recovery have independent tests.
+Mineflare now has a bounded, one-section-at-a-time builder:
+
+- **Digging and paving:** uses normal Mineflayer block interactions, rechecks each target before changing it, and verifies the resulting world state.
+- **Carried shulker restocking:** places a carried shulker in a supported nearby space, opens it, withdraws only requested supplies, closes it, mines the shulker back, and verifies that the box returned to inventory. Inventory space is reserved so the shulker is not intentionally consumed by a full inventory.
+- **KitBot restocking:** can request the THM KitBot kits named `Echest`, `Pickaxe`, and `Gapples`. It accepts KitBot's teleport request, retries acceptance a limited number of times, waits for the configured number of delivered shulker boxes, and then searches those boxes for the requested items.
+- **Ender-chest bank:** optional nearby ender-chest lookup is available when `searchEnderChest` is enabled and the source order is set to **Ender chest first**.
+- **Obsidian from ender chests:** obsidian is the default paving material. When loose obsidian runs out, Mineflare can place and normally mine one carried ender chest at a time, using a pickaxe without Silk Touch, and only consumes chests above the configured reserve. Each conversion must yield eight confirmed obsidian before continuing.
+- **Food and tools:** configured food can be retrieved from carried shulkers; pickaxes can be retrieved from shulkers or requested from KitBot.
+
+The builder deliberately does not autonomously travel down the highway yet. It works only in the currently scanned, loaded section and pauses on missing supplies, unknown blocks, unsafe blocks, failed block verification, player movement, death, or disconnect. Dry-run is enabled by default and must be turned off explicitly before any world changes.
+
+**Not yet implemented:** full highway pathfinding/travel, complete THM hotbar and trash management, the addon's full restock blockade/recovery state machine, and tested resume-after-reconnect checkpoints. A successful CI build verifies TypeScript and packaging, not behaviour on a live Minecraft server. Test first on a server/world where you have permission to use automation.
 
 ## Authentication
 
