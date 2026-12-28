@@ -17,6 +17,7 @@ type BotLike = {
 };
 
 export class BotSession extends EventEmitter {
+  private readonly builder = new HighwayEngine((progress) => this.emit('builder-progress', progress));
   private bot: BotLike | null = null;
   private settings: AppSettings | null = null;
   private serverPassword = '';
