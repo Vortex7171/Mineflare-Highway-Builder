@@ -137,7 +137,16 @@ export class HighwayEngine {
     if (!settings.builder.foodRestock || settings.builder.foodManagement !== 'auto-eat') return;
     if (typeof bot.entity?.food !== 'number' || bot.entity.food > 14 || !bot.consume) return;
     const configured = settings.builder.foodItems.map(shortName);
-    const food = bot.inventory!.items().find(item => configured.includes(shortName(item.name)) && !shortName(item.name).includes('golden_apple'));
+    let food = bot.inventory!.items().find(item => configured.includes(shortName(item.name)) && !shortName(item.name).includes('golden_apple'));
+    if (!food && settings.builder.searchShulkers) {
+      await this.collectFromShulkers(configured);
+      food = bot.inventory!.items().find(item => configured.includes(shortName(item.name)) && !shortName(item.name).includes('golden_apple'));
+    }
+    if (!food && settings.builder.kitbotRestock && settings.builder.kitbotFoodRestock) {
+      await this.requestKitbotKit('Gapples', 1);
+      await this.collectFromShulkers(['enchanted_golden_apple']);
+      food = bot.inventory!.items().find(item => configured.includes(shortName(item.name)) && !shortName(item.name).includes('golden_apple'));
+    }
     if (!food) throw new Error('Hunger is low and no configured ordinary food is available. Restock before continuing.');
     await bot.equip(food, 'hand');
     await bot.consume();
@@ -215,6 +224,36 @@ export class HighwayEngine {
     return Math.max(0, this.countItems(wantedNames) - before);
   }
 
+
+  private async collectFromEnderChestBank(wantedNames: string[]): Promise<number> {
+    const bot = this.bot!;
+    if (!this.currentSettings?.builder.searchEnderChest || !bot.openContainer) return 0;
+    const before = this.countItems(wantedNames);
+    const p = bot.entity!.position!;
+    const origin = { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) };
+    for (let dx = -4; dx <= 4; dx++) {
+      for (let dy = -3; dy <= 3; dy++) {
+        for (let dz = -4; dz <= 4; dz++) {
+          this.assertRunning();
+          const block = bot.blockAt({ x: origin.x + dx, y: origin.y + dy, z: origin.z + dz });
+          if (!block || shortName(block.name) !== 'ender_chest') continue;
+          const container = await bot.openContainer(block);
+          try {
+            const contents: Item[] = container.items();
+            for (const item of contents) {
+              if (!wantedNames.includes(shortName(item.name)) || item.type === undefined || item.count <= 0) continue;
+              await container.withdraw(item.type, item.metadata ?? null, item.count);
+            }
+          } finally {
+            await container.close();
+          }
+          return Math.max(0, this.countItems(wantedNames) - before);
+        }
+      }
+    }
+    return 0;
+  }
+
   private hasSilkTouch(item: Item): boolean {
     if (item.enchants?.some(enchant => shortName(enchant.name) === 'silk_touch' && (enchant.lvl ?? 1) > 0)) return true;
     return JSON.stringify(item.nbt ?? '').toLowerCase().includes('silk_touch');
@@ -287,6 +326,10 @@ export class HighwayEngine {
     if (count >= reserve + requiredExtra) return;
     if (settings.searchShulkers) {
       await this.collectFromShulkers(['ender_chest']);
+      count = this.countItems(['ender_chest']);
+    }
+    if (count < reserve + requiredExtra && settings.searchEnderChest && settings.restockSourceOrder === 'ender-chest-first') {
+      await this.collectFromEnderChestBank(['ender_chest']);
       count = this.countItems(['ender_chest']);
     }
     if (count < reserve + requiredExtra && settings.kitbotRestock && settings.kitbotEChestRestock) {
