@@ -8,7 +8,14 @@ const api: MineflareApi = {
   clearServerPassword: () => ipcRenderer.invoke('app:clear-server-password') as Promise<PublicSettings>,
   connect: () => ipcRenderer.invoke('bot:connect') as Promise<RuntimeSnapshot>,
   disconnect: () => ipcRenderer.invoke('bot:disconnect') as Promise<RuntimeSnapshot>,
-  previewSection: (settings?: AppSettings) => ipcRenderer.invoke('builder:preview', settings) as Promise<PreviewReport>,\n  startBuilder: (settings: AppSettings) => ipcRenderer.invoke('builder:start', settings) as Promise<BuilderProgress>,\n  stopBuilder: () => ipcRenderer.invoke('builder:stop') as Promise<BuilderProgress>,\n  onBuilderProgress: (callback) => {\n    const listener = (_event: Electron.IpcRendererEvent, value: BuilderProgress) => callback(value);\n    ipcRenderer.on('builder:progress', listener);\n    return () => ipcRenderer.removeListener('builder:progress', listener);\n  },
+  previewSection: (settings?: AppSettings) => ipcRenderer.invoke('builder:preview', settings) as Promise<PreviewReport>,
+  startBuilder: (settings: AppSettings) => ipcRenderer.invoke('builder:start', settings) as Promise<BuilderProgress>,
+  stopBuilder: () => ipcRenderer.invoke('builder:stop') as Promise<BuilderProgress>,
+  onBuilderProgress: (callback) => {
+    const listener = (_event: Electron.IpcRendererEvent, value: BuilderProgress) => callback(value);
+    ipcRenderer.on('builder:progress', listener);
+    return () => ipcRenderer.removeListener('builder:progress', listener);
+  },
   openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url) as Promise<void>,
   onStatus: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, value: RuntimeSnapshot) => callback(value);
