@@ -138,15 +138,18 @@ export class HighwayEngine {
     if (!settings.builder.foodRestock || settings.builder.foodManagement !== 'auto-eat') return;
     if (typeof bot.entity?.food !== 'number' || bot.entity.food > 14 || !bot.consume) return;
     const configured = settings.builder.foodItems.map(shortName);
-    let food = bot.inventory!.items().find(item => configured.includes(shortName(item.name)) && !shortName(item.name).includes('golden_apple'));
+    const allowedFood = settings.builder.kitbotFoodRestock
+      ? [...new Set([...configured, 'enchanted_golden_apple'])]
+      : configured.filter(name => !name.includes('golden_apple'));
+    let food = bot.inventory!.items().find(item => allowedFood.includes(shortName(item.name)));
     if (!food && settings.builder.searchShulkers) {
-      await this.collectFromShulkers(configured);
-      food = bot.inventory!.items().find(item => configured.includes(shortName(item.name)) && !shortName(item.name).includes('golden_apple'));
+      await this.collectFromShulkers(allowedFood);
+      food = bot.inventory!.items().find(item => allowedFood.includes(shortName(item.name)));
     }
     if (!food && settings.builder.kitbotRestock && settings.builder.kitbotFoodRestock) {
       await this.requestKitbotKit('Gapples', 1);
       await this.collectFromShulkers(['enchanted_golden_apple']);
-      food = bot.inventory!.items().find(item => configured.includes(shortName(item.name)) && !shortName(item.name).includes('golden_apple'));
+      food = bot.inventory!.items().find(item => allowedFood.includes(shortName(item.name)));
     }
     if (!food) throw new Error('Hunger is low and no configured ordinary food is available. Restock before continuing.');
     await bot.equip(food, 'hand');
