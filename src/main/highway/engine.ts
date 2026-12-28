@@ -1,7 +1,7 @@
 import type { AppSettings, PreviewCell, PreviewReport } from '../../shared/types';
 
 type Vec3 = { x: number; y: number; z: number };
-type Item = { name: string; count: number; type?: number; slot?: number; metadata?: number; enchants?: Array<{ name: string; lvl?: number }>; nbt?: unknown };
+type Item = { name: string; count: number; type?: number; slot?: number; metadata?: number; stackSize?: number; enchants?: Array<{ name: string; lvl?: number }>; nbt?: unknown };
 type Block = { name: string; boundingBox?: string; position: Vec3; diggable?: boolean; hardness?: number };
 
 type Bot = {
@@ -182,6 +182,24 @@ export class HighwayEngine {
     throw new Error('No safe supported space beside the bot is available for a temporary restock block.');
   }
 
+
+  private freeInventorySlots(): number {
+    return this.bot!.inventory!.slots?.filter(slot => !slot).length ?? 0;
+  }
+
+  private canWithdrawWithoutLosingShulker(item: Item): boolean {
+    const inventory = this.bot!.inventory!.items();
+    const stackSize = item.stackSize ?? (PICKAXES.some(name => shortName(item.name).includes(name)) ? 1 : 64);
+    const matching = inventory.find(existing =>
+      shortName(existing.name) === shortName(item.name) &&
+      (existing.metadata ?? 0) === (item.metadata ?? 0) &&
+      existing.count < stackSize);
+    const mergeRoom = matching ? stackSize - matching.count : 0;
+    if (item.count <= mergeRoom) return true;
+    const minimum = Math.max(1, this.currentSettings?.builder.minimumEmptySlots ?? 0);
+    return this.freeInventorySlots() > minimum;
+  }
+
   private async collectFromShulkers(wantedNames: string[]): Promise<number> {
     const bot = this.bot!;
     const before = this.countItems(wantedNames);
@@ -205,6 +223,7 @@ export class HighwayEngine {
         const contents: Item[] = container.items();
         for (const item of contents) {
           if (!wantedNames.includes(shortName(item.name)) || item.type === undefined || item.count <= 0) continue;
+          if (!this.canWithdrawWithoutLosingShulker(item)) continue;
           await container.withdraw(item.type, item.metadata ?? null, item.count);
         }
       } finally {
