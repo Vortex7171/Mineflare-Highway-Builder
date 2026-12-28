@@ -251,7 +251,7 @@ export default function App() {
                 <label className="field"><span>Mode</span><select value={settings.builder.mode} onChange={(e) => updateBuilder('mode', e.target.value as 'dig' | 'pave')}><option value="dig">Digging</option><option value="pave">Paving</option></select></label>
                 <label className="field"><span>Width</span><input type="number" min="1" max="7" value={settings.builder.width} onChange={(e) => updateBuilder('width', Number(e.target.value))} /></label>
                 <label className="field"><span>Height</span><input type="number" min="2" max="5" value={settings.builder.height} onChange={(e) => updateBuilder('height', Number(e.target.value))} /></label>
-                <label className="field"><span>Blocks per tick</span><input type="number" min="1" max="9" value={settings.builder.blocksPerTick} onChange={(e) => updateBuilder('blocksPerTick', Number(e.target.value))} /></label>
+                <label className="field"><span>Blocks per tick</span><input type="number" min="1" max="30" value={settings.builder.blocksPerTick} onChange={(e) => updateBuilder('blocksPerTick', Number(e.target.value))} /></label>
                 <label className="field"><span>Highway speed</span><input type="number" min="0.1" max="10" step="0.1" value={settings.builder.highwaySpeed} onChange={(e) => updateBuilder('highwaySpeed', Number(e.target.value))} /></label>
                 <label className="field"><span>Placement range</span><input type="number" min="1" max="6" step="0.1" value={settings.builder.placeRange} onChange={(e) => updateBuilder('placeRange', Number(e.target.value))} /></label>
               </div>
