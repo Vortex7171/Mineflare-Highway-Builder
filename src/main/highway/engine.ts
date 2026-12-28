@@ -185,7 +185,7 @@ export class HighwayEngine {
 
 
   private freeInventorySlots(): number {
-    return this.bot!.inventory!.slots?.filter(slot => !slot).length ?? 0;
+    return this.bot!.inventory!.slots?.slice(9, 45).filter(slot => !slot).length ?? 0;
   }
 
   private canWithdrawWithoutLosingShulker(item: Item): boolean {
