@@ -8,7 +8,7 @@ const api: MineflareApi = {
   clearServerPassword: () => ipcRenderer.invoke('app:clear-server-password') as Promise<PublicSettings>,
   connect: () => ipcRenderer.invoke('bot:connect') as Promise<RuntimeSnapshot>,
   disconnect: () => ipcRenderer.invoke('bot:disconnect') as Promise<RuntimeSnapshot>,
-  previewSection: () => ipcRenderer.invoke('builder:preview') as Promise<PreviewReport>,
+  previewSection: (settings?: AppSettings) => ipcRenderer.invoke('builder:preview', settings) as Promise<PreviewReport>,
   openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url) as Promise<void>,
   onStatus: (callback) => {
     const listener = (_event: Electron.IpcRendererEvent, value: RuntimeSnapshot) => callback(value);
