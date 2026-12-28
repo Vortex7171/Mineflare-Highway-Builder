@@ -5,6 +5,7 @@ type Item = { name: string; count: number; type?: number; slot?: number };
 type Block = { name: string; boundingBox?: string; position: Vec3; diggable?: boolean; hardness?: number };
 
 type Bot = {
+  on(event: string, listener: (...args: any[]) => void): void;
   entity?: { position?: Vec3; yaw?: number; health?: number; food?: number };
   inventory?: { items(): Item[] };
   blockAt(pos: Vec3): Block | null;
