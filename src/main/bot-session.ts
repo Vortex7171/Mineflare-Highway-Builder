@@ -3,14 +3,16 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import mineflayer from '@wp2508/mineflayer';
-import type { AppSettings, DeviceCodeInfo, LogEntry, RuntimeSnapshot } from '../shared/types';
+import type { AppSettings, DeviceCodeInfo, LogEntry, PreviewReport, RuntimeSnapshot } from '../shared/types';
+import { createHighwayPreview } from './highway/preview';
 
 type BotLike = {
   on(event: string, listener: (...args: any[]) => void): BotLike;
   chat(message: string): void;
   quit(reason?: string): void;
   end(reason?: string): void;
-  entity?: { position?: { x: number; y: number; z: number } };
+  entity?: { position?: { x: number; y: number; z: number }; yaw?: number };
+  blockAt?(position: { x: number; y: number; z: number }): { name: string; boundingBox?: string } | null;
 };
 
 export class BotSession extends EventEmitter {
@@ -86,6 +88,23 @@ export class BotSession extends EventEmitter {
     const path = join(app.getPath('userData'), 'minecraft-auth');
     mkdirSync(path, { recursive: true, mode: 0o700 });
     return path;
+  }
+
+  previewSection(): PreviewReport {
+    const bot = this.bot;
+    const settings = this.settings;
+    const position = bot?.entity?.position;
+    if (!bot || !settings || !position || typeof bot.blockAt !== 'function') {
+      throw new Error('Connect the bot and wait until the player spawns before scanning a highway section.');
+    }
+    const yaw = Number.isFinite(bot.entity?.yaw) ? Number(bot.entity?.yaw) : 0;
+    return createHighwayPreview(
+      settings,
+      { x: position.x, y: position.y, z: position.z },
+      yaw,
+      (x, y, z) => bot.blockAt?.({ x, y, z }) ?? null,
+      6,
+    );
   }
 
   private attachEvents(bot: BotLike): void {
