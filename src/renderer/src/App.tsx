@@ -56,7 +56,8 @@ export default function App() {
   const [serverPassword, setServerPassword] = useState('');
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [deviceCode, setDeviceCode] = useState<DeviceCodeInfo | null>(null);
-  const [preview, setPreview] = useState<PreviewReport | null>(null);\n  const [builderProgress, setBuilderProgress] = useState<BuilderProgress>({ running: false, phase: 'idle', completed: 0, total: 0, broken: 0, placed: 0, message: 'Builder stopped.' });
+  const [preview, setPreview] = useState<PreviewReport | null>(null);
+  const [builderProgress, setBuilderProgress] = useState<BuilderProgress>({ running: false, phase: 'idle', completed: 0, total: 0, broken: 0, placed: 0, message: 'Builder stopped.' });
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
